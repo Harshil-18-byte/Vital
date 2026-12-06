@@ -47,3 +47,11 @@ The prior 21-file Git bundle and `VITAL_QA.zip` matched byte for byte. Fifteen f
 ## Iteration 005: Android packaging (in progress, not counted)
 
 A Flutter-generated Android project is staged for build verification. Its manifest declares optional camera hardware and disables the default application backup flag; the launcher assets use the existing VITAL artwork. The Android SDK archives and Gradle distribution were verified against publisher checksums. The first debug build reached Gradle but failed to resolve the Kotlin DSL plugin marker version 5.2.0 from the plugin repository. A retry is testing dependency access. No Android scaffold was pushed as verified, and there is no verified APK or device install yet.
+
+## Iteration 006: Isolate PWA offline caches by installation path
+
+- **Requirement and defect:** Workers on the same site used one cache name and could delete caches belonging to another VITAL deployment. The browser regression reproduced the cache isolation failure with the old code.
+- **Changes:** Include the registration path in cache names, retire only older numbered caches for the worker's own path, and keep legacy caches whose ownership cannot be established. Do not change IndexedDB storage.
+- **Tests:** Chromium verified that two registrations stored only their own assets, old caches were cleaned up only for the correct scope, and both apps reopened offline. Existing offline navigation, backup, record edits and 800 calculation assertions passed.
+- **Remote evidence:** `08c4bb370b0c324f0b475c1f5b84ec0a974f2e30` and `32339f3a5cdbab4181461c810886a5af3da54035`.
+- **Open Android work:** The retry in iteration 005 was denied access to the Gradle artifact host (`plugins-artifacts.gradle.org`) by the cloud environment. GitHub Actions has no visible run for the verified native commit. Continue packaging separately; iteration 005 has not been counted.
