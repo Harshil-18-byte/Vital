@@ -35,8 +35,11 @@ The prior 21-file Git bundle and `VITAL_QA.zip` matched byte for byte. Fifteen f
 - **Remaining:** A failed cache install after successful script registration is separate; Android Chrome install and deployment still need verification.
 - **Next objective:** Run Flutter analysis and tests, fix the first native build blocker, and check in the Android project once the toolchain can validate it.
 
-## Iteration 004: Native compile baseline (in progress)
+## Iteration 004: Repair the Flutter compile and onboarding baseline
 
-- **Defect found:** Dart 3.11 could not parse the Flutter onboarding layout because its outer Center widget was missing a closing parenthesis.
-- **Repair:** `VITAL/lib/main.dart` now parses, along with all other native source and current tests. The targeted repair is on `main` in `c633916e363fe3872a44a580d25531383ca6e35c`.
-- **Verification still required:** Flutter analysis and test execution, native project build and runtime acceptance are not yet verified. This in-progress entry does not count as a completed iteration.
+- **Requirement and defects:** Dart could not parse the Flutter layout because the onboarding Center was missing a closing parenthesis. After the parser repair, Flutter analysis and compilation found a second error: the native edit form's ambiguous ternary treated a nullable record map as a bool.
+- **Changes:** Repair both native source errors and make the first-run widget directly testable without altering its layout or profile action. Record the verified minimum toolchain and lock the resolved Flutter dependencies.
+- **Tests:** Flutter 3.41.0 / Dart 3.11.0 analysis finished with no issues. All 3 Flutter tests passed (numeric parsing, date keys and the first-run widget action). Offline locked dependency resolution passed. JavaScript syntax, Chromium browser regressions and all 800 calculation assertions also passed.
+- **Remote evidence:** `c633916e363fe3872a44a580d25531383ca6e35c`, `85f247473f58c7eed3f51eed0a75e5fc07bb1600`, `59f72190dcf6391715353cb40457402a9b80ff8b`, `4fb29b8c6a04b7fb4d8e297c58817ac681550015`, `e9781ee7b3238e8ce7c91686752a3a5ee146a90a`, `de7ebf7609b913792252439f9c1e936e580f83b1`.
+- **Remaining:** Actual `assembleDebug` was attempted with a staged Android project, but Gradle could not resolve the Kotlin DSL plugin marker version 5.2.0. No APK was produced. This iteration verifies Flutter compilation for the tests, not native installation or persistence across device restarts.
+- **Next objective:** Resolve Android build dependency access, verify the checked-in Android scaffold and compile an APK, then test installation and runtime persistence.
