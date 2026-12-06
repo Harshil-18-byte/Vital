@@ -43,3 +43,7 @@ The prior 21-file Git bundle and `VITAL_QA.zip` matched byte for byte. Fifteen f
 - **Remote evidence:** `c633916e363fe3872a44a580d25531383ca6e35c`, `85f247473f58c7eed3f51eed0a75e5fc07bb1600`, `59f72190dcf6391715353cb40457402a9b80ff8b`, `4fb29b8c6a04b7fb4d8e297c58817ac681550015`, `e9781ee7b3238e8ce7c91686752a3a5ee146a90a`, `de7ebf7609b913792252439f9c1e936e580f83b1`.
 - **Remaining:** Actual `assembleDebug` was attempted with a staged Android project, but Gradle could not resolve the Kotlin DSL plugin marker version 5.2.0. No APK was produced. This iteration verifies Flutter compilation for the tests, not native installation or persistence across device restarts.
 - **Next objective:** Resolve Android build dependency access, verify the checked-in Android scaffold and compile an APK, then test installation and runtime persistence.
+
+## Iteration 005: Android packaging (in progress, not counted)
+
+A Flutter-generated Android project is staged for build verification. Its manifest declares optional camera hardware and disables the default application backup flag; the launcher assets use the existing VITAL artwork. The Android SDK archives and Gradle distribution were verified against publisher checksums. The first debug build reached Gradle but failed to resolve the Kotlin DSL plugin marker version 5.2.0 from the plugin repository. A retry is testing dependency access. No Android scaffold was pushed as verified, and there is no verified APK or device install yet.
