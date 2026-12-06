@@ -1,0 +1,2 @@
+# QA scope
+100 executions of the same deterministic 100-profile web engine regression suite: 80,000 assertions. This is not 100 independent full-app reviews. JavaScript syntax checked. Native Dart changes are uncompiled. No live API, browser UI, device, encryption or media licensing verification. Remaining: exercise photos/animations, full nutrition integration, adaptive training/meal plans, notifications, encrypted storage, UI fidelity and platform parity. No APK or deployed URL. Conservative calorie floor is an application guardrail, not a clinical prescription.
