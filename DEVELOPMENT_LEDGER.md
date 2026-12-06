@@ -55,3 +55,19 @@ A Flutter-generated Android project is staged for build verification. Its manife
 - **Tests:** Chromium verified that two registrations stored only their own assets, old caches were cleaned up only for the correct scope, and both apps reopened offline. Existing offline navigation, backup, record edits and 800 calculation assertions passed.
 - **Remote evidence:** `08c4bb370b0c324f0b475c1f5b84ec0a974f2e30` and `32339f3a5cdbab4181461c810886a5af3da54035`.
 - **Open Android work:** The retry in iteration 005 was denied access to the Gradle artifact host (`plugins-artifacts.gradle.org`) by the cloud environment. GitHub Actions has no visible run for the verified native commit. Continue packaging separately; iteration 005 has not been counted.
+
+## Iteration 007: Check in the Android build project
+
+- **Defect:** The repository asked CI to regenerate default Android files at build time. Permission, launcher, project identity and build behavior depended on whichever template was installed.
+- **Changes:** Check in the Android Gradle wrapper and configuration, Flutter activity, manifests and VITAL launcher assets. Use a stable native package, optional camera support, explicit backup default, a checksummed Gradle distribution, no debug signing for release builds, and the locked Flutter SDK and dependencies in the debug APK workflow. Added runnable native resource verification and adjusted the setup documentation.
+- **Tests:** Android SDK 36 AAPT2 compiled and linked all resources and verified the package and VITAL application label. The source manifest passed camera permission, optional camera hardware and backup flag checks. Flutter analysis and all 3 Flutter tests passed again. Workflow YAML configuration was parsed and verified.
+- **Remote evidence:** 28 verified one-file commits from `79773eb8fa2ac4a368edcf1bb61feb93ece24303` through `a369526a1bfe48bc7b021422f6de3d2dac8a9425`; all 28 blob hashes on main matched the tested workspace.
+- **Remaining:** This is platform and resource validation, not a distributable or runtime-tested APK. The separate full build and install in iteration 005 remain open.
+
+## Iteration 008: Report and recover incomplete offline installation
+
+- **Defect:** A worker script could register successfully but fail to install when an asset was missing, leaving offline setup failure invisible.
+- **Changes:** Watch the first worker's installation state and display the accessible existing offline notice on failure without blocking IndexedDB. Keep a previously active worker usable and refresh cached application assets.
+- **Tests:** Chromium reproduced the missing notice with the prior app. With the fix, an icon returning HTTP 503 showed the offline notice without blocking a saved record. After restoring the icon, reload installed a worker, a later offline reload showed the same record, and the warning was gone. Both-scope cache, backup and reload smoke checks, JavaScript syntax and 800 calculation assertions also passed.
+- **Remote evidence:** `72cc279403d3608a192d0b4433d2dea0b362b067`, `b4e077c2b28986a5159a011f7d68f9bd8a69d181`, `3d110002805aa4a3299ae241658b564b81ef031e`.
+- **Next objective:** Start the checked-in Android APK workflow and verify the artifact, then continue persistence and feature acceptance tests. Seven distinct iterations are complete; iteration 005 remains in progress and is not included in that count.
