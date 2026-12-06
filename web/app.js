@@ -74,11 +74,28 @@ async function registerOfflineWorker() {
     showOfflineStatus('Offline launch is not supported in this browser. You can still use VITAL while this page is open.');
     return;
   }
+  const offlineFailure = 'Offline setup failed. You can still use VITAL and access your saved records. Reload while connected to retry.';
   try {
-    await navigator.serviceWorker.register('./sw.js');
+    const registration = await navigator.serviceWorker.register('./sw.js');
+    if (registration.active || registration.waiting) return;
+    const worker = registration.installing;
+    if (!worker) {
+      showOfflineStatus(offlineFailure);
+      return;
+    }
+    function checkInstallState() {
+      if (worker.state === 'redundant' && !registration.active && !registration.waiting) {
+        showOfflineStatus(offlineFailure);
+      }
+      if (worker.state === 'redundant' || worker.state === 'activated') {
+        worker.removeEventListener('statechange', checkInstallState);
+      }
+    }
+    worker.addEventListener('statechange', checkInstallState);
+    checkInstallState();
   } catch (error) {
     console.warn('VITAL service worker registration failed.', error);
-    showOfflineStatus('Offline setup failed. You can still use VITAL and access your saved records. Reload while connected to retry.');
+    showOfflineStatus(offlineFailure);
   }
 }
 
