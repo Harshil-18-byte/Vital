@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 const scope = self.registration.scope;
 const root = new URL('./', scope);
 const cachePrefix = 'vital-app:' + root.pathname + ':v';
