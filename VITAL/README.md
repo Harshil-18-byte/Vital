@@ -1,16 +1,21 @@
-# VITAL — Android source starter
+# VITAL Android
 
-Requires Flutter stable, Android SDK and JDK. From PowerShell in this directory:
+The Android project is checked in. Use Flutter 3.41.0 with Android SDK 36 and a compatible JDK. Run from this directory:
 
-```powershell
-flutter create --platforms=android --project-name vital .
-flutter pub get
-flutter analyze
-flutter run
-flutter build apk --release
+```sh
+flutter pub get --enforce-lockfile
+flutter analyze --no-pub
+flutter test --no-pub
+flutter build apk --debug --no-pub
 ```
 
-Before running, add `<uses-permission android:name="android.permission.CAMERA" />` directly under the manifest root in android/app/src/main/AndroidManifest.xml. Set android minSdk to at least 23 if required by dependencies. APK output: build/app/outputs/flutter-apk/app-release.apk.
+For Windows, `build_android.ps1` runs the same commands. A successful debug build writes `build/app/outputs/flutter-apk/app-debug.apk`. It is not a distribution-signed release. Release signing and Android installation are separate acceptance steps.
+
+The camera permission supports barcode scanning; the camera is not required to install the app. No keystore credentials or per-machine SDK configuration belong in Git. Run `bash tool/verify_android_resources.sh` with Android SDK 36 if you need a resource-only check. A resource link does not produce a runnable VITAL app.
+
+## Historical source notes
+
+These earlier notes describe the scope and limitations of the original source. Use the development ledger for current build and test evidence.
 
 SQLite stores logs locally. No account or network is required. Barcode scanning matches your own catalog; unknown codes require nutrition-label entry. Recipe totals are manually entered. Photos are copied into private app storage. JSON export contains sensitive information and photo paths, not photo bytes. Uninstalling clears local data. Export is not a restorable backup. No seeded food composition data, reminders, automatic tracking, encryption beyond Android app sandbox, or adaptive prescription engine are implemented. This source has not been compiled or tested in Flutter. Review and test before relying on it. Initial profile is a configurable estimate, not medical advice.
 
