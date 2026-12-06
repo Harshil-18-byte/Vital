@@ -1,8 +1,10 @@
 'use strict';
 
-const CACHE = 'vital-v6';
+const CACHE_VERSION = 7;
 const scope = self.registration.scope;
 const root = new URL('./', scope);
+const cachePrefix = 'vital-app:' + root.pathname + ':v';
+const CACHE = cachePrefix + CACHE_VERSION;
 const shell = new URL('index.html', scope);
 const assets = [
   './', 'index.html', 'style.css', 'app.js', 'engine.js',
@@ -18,7 +20,11 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
-    .filter(key => /^vital-v\d+$/.test(key) && key !== CACHE)
+    .filter(key => {
+      if (!key.startsWith(cachePrefix)) return false;
+      const version = key.slice(cachePrefix.length);
+      return /^\d+$/.test(version) && Number(version) < CACHE_VERSION;
+    })
     .map(key => caches.delete(key)))));
 });
 
