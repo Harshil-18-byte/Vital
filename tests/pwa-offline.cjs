@@ -33,8 +33,8 @@ async function createProfile(page) {
 async function run() {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
-    const prefix = url.pathname.startsWith('/blocked/') ? '/blocked/' : '/vital/';
-    if (!url.pathname.startsWith(prefix)) {
+    const prefix = ['/blocked/', '/preview/', '/vital/'].find(prefix => url.pathname.startsWith(prefix));
+    if (!prefix) {
       response.writeHead(404).end();
       return;
     }
@@ -78,6 +78,45 @@ async function run() {
     await blockedPage.getByText('ml: 180', { exact: false }).waitFor();
     await blocked.close();
     console.log('Registration failure smoke passed: an unavailable worker did not block onboarding or saved records.');
+
+    const sharedOrigin = await browser.newContext();
+    const primary = await sharedOrigin.newPage();
+    const preview = await sharedOrigin.newPage();
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    // Use an unchanged page outside both registrations to seed other caches.
+    await preview.goto(origin + '/not-vital');
+    await preview.evaluate(async () => {
+      await caches.open('vital-v1');
+      await caches.open('vital-app:/vital/:v1');
+      await caches.open('vital-app:/preview/:v1');
+    });
+    await primary.goto(origin + '/vital/');
+    await primary.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', null, { timeout: 8000 });
+    await primary.waitForFunction(async () => {
+      const keys = await caches.keys();
+      return !keys.includes('vital-app:/vital/:v1') &&
+        keys.includes('vital-app:/preview/:v1') && keys.includes('vital-v1');
+    }, null, { timeout: 8000 });
+    await preview.goto(origin + '/preview/');
+    await preview.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', null, { timeout: 8000 });
+    for (const [p, scope] of [[primary, '/vital/'], [preview, '/preview/']]) {
+      await p.waitForFunction(async scope => {
+        const names = (await caches.keys()).filter(k => k.startsWith('vital-app:' + scope + ':v'));
+        if (names.length !== 1 || names[0].endsWith(':v1')) return false;
+        const paths = (await (await caches.open(names[0])).keys()).map(r => new URL(r.url).pathname);
+        return paths.includes(scope + 'index.html') && paths.every(p => p.startsWith(scope));
+      }, scope, { timeout: 8000 });
+    }
+    for (const p of [primary, preview]) await p.reload();
+    await sharedOrigin.setOffline(true);
+    for (const p of [primary, preview]) {
+      await p.reload();
+      await p.getByRole('button', { name: 'GET STARTED' }).waitFor({ timeout: 8000 });
+    }
+    await sharedOrigin.close();
+    console.log('Cache scope smoke passed: both installations reopen offline without sharing or deleting each other’s cache.');
 
     const context = await browser.newContext();
     const page = await context.newPage();
