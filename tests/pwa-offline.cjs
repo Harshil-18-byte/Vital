@@ -21,14 +21,28 @@ async function waitForDialog(dialogs, count) {
   assert.equal(dialogs.length, count);
 }
 
+async function createProfile(page) {
+  await page.getByRole('button', { name: 'GET STARTED' }).click();
+  for (const [name, value] of Object.entries({
+    name: 'Browser test profile', age: '30', height: '170', start: '70',
+    goal: '70', activity: '1.2',
+  })) await page.locator('[name="' + name + '"]').fill(value);
+  await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+}
+
 async function run() {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
-    if (!url.pathname.startsWith('/vital/')) {
+    const prefix = url.pathname.startsWith('/blocked/') ? '/blocked/' : '/vital/';
+    if (!url.pathname.startsWith(prefix)) {
       response.writeHead(404).end();
       return;
     }
-    const file = url.pathname.slice('/vital/'.length) || 'index.html';
+    const file = url.pathname.slice(prefix.length) || 'index.html';
+    if (prefix === '/blocked/' && file === 'sw.js') {
+      response.writeHead(503).end();
+      return;
+    }
     if (!/^[a-z0-9][a-z0-9.-]*$/i.test(file)) {
       response.writeHead(404).end();
       return;
@@ -50,6 +64,21 @@ async function run() {
       executablePath: process.env.CHROMIUM_PATH || undefined,
       args: ['--no-sandbox'],
     });
+    const blocked = await browser.newContext();
+    const blockedPage = await blocked.newPage();
+    blockedPage.setDefaultTimeout(6000);
+    await blockedPage.goto('http://127.0.0.1:' + server.address().port + '/blocked/');
+    await blockedPage.getByRole('status').getByText('Offline setup failed.', { exact: false }).waitFor();
+    await createProfile(blockedPage);
+    await blockedPage.getByRole('button', { name: 'Add Water' }).click();
+    await blockedPage.locator('[name="ml"]').fill('180');
+    await blockedPage.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await blockedPage.getByText('ml: 180', { exact: false }).waitFor();
+    await blockedPage.reload();
+    await blockedPage.getByText('ml: 180', { exact: false }).waitFor();
+    await blocked.close();
+    console.log('Registration failure smoke passed: an unavailable worker did not block onboarding or saved records.');
+
     const context = await browser.newContext();
     const page = await context.newPage();
     page.setDefaultTimeout(6000);
@@ -57,12 +86,7 @@ async function run() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(app + '?source=install');
-    await page.getByRole('button', { name: 'GET STARTED' }).click();
-    for (const [name, value] of Object.entries({
-      name: 'Browser test profile', age: '30', height: '170', start: '70',
-      goal: '70', activity: '1.2',
-    })) await page.locator('[name="' + name + '"]').fill(value);
-    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await createProfile(page);
     await page.getByRole('button', { name: 'Add Water' }).click();
     await page.locator('[name="ml"]').fill('275');
     await page.getByRole('button', { name: 'SAVE', exact: true }).click();
