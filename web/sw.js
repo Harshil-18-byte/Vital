@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'vital-v5';
+const CACHE = 'vital-v6';
 const scope = self.registration.scope;
 const root = new URL('./', scope);
 const shell = new URL('index.html', scope);
