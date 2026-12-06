@@ -5,6 +5,41 @@ let db,rows=[],tab='Home',date=day(),editing=null;
 const fields={Profile:['name','age','height','start','goal','sex','activity','diet','aim','equipment','mode','until','review','protein'],Food:['name','grams','kcal','protein','carbs','fat','fiber','meal'],Catalog:['name','kcal','protein','carbs','fat','fiber','barcode','source','retrieved'],Weight:['kg'],Water:['ml'],Activity:['name','minutes','steps','distance'],Strength:['name','sets','reps','seconds','effort'],Sleep:['hours','quality'],Wellness:['mood','stress','energy','soreness'],Journal:['note'],Measurements:['waist','chest','hips','arm','thigh'],Habit:['name'],Meditation:['minutes']};
 const labels={height:'Height (cm)',start:'Starting weight (kg)',goal:'Target weight (kg)',sex:'BMR equation',activity:'Activity multiplier',calories:'Daily calorie target',protein:'Protein (g)',kcal:'Energy (kcal per 100 g)',grams:'Serving (g)',diet:'Dietary preferences',kg:'Weight (kg)',ml:'Water (ml)'};
 const strings=new Set(['name','diet','meal','note','barcode','sex','aim','equipment','mode','until','review','source','retrieved']);
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function validateBackup(backup) {
+  if (!isObject(backup) || backup.version !== 1 || !Array.isArray(backup.records)) {
+    throw Error('Invalid backup: expected a VITAL version 1 export.');
+  }
+  const ids = new Set();
+  let profiles = 0;
+  for (const record of backup.records) {
+    if (!isObject(record) || typeof record.id !== 'string' || !record.id.trim() ||
+        typeof record.kind !== 'string' || !Object.hasOwn(fields, record.kind) ||
+        typeof record.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.day) ||
+        !isObject(record.data)) {
+      throw Error('Invalid backup: a record has an invalid structure.');
+    }
+    const date = new Date(record.day + 'T00:00:00Z');
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== record.day) {
+      throw Error('Invalid backup: a record date does not exist.');
+    }
+    if (ids.has(record.id)) throw Error('Invalid backup: duplicate record ID.');
+    ids.add(record.id);
+    if (record.kind === 'Profile' && ++profiles > 1) {
+      throw Error('Invalid backup: multiple profiles are not supported.');
+    }
+    for (const [key, value] of Object.entries(record.data)) {
+      if (!fields[record.kind].includes(key) ||
+          (strings.has(key) ? typeof value !== 'string' :
+            value !== null && (typeof value !== 'number' || !Number.isFinite(value)))) {
+        throw Error('Invalid backup: a record contains an invalid field.');
+      }
+    }
+  }
+  return backup.records;
+}
+
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=x=>Number(x)||0;
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -26,7 +61,7 @@ if(tab==='Food'){heading('Fuel your body.');main.append(tile('Logged energy',nut
 if(tab==='Training'){heading('Move with purpose.');section('Activity');section('Strength');if(plan.paused||plan.blocked){main.append(document.createTextNode('Automatic training suggestions paused. Resume or update your profile when appropriate.'));return;}const moves=[['Chair squat','Sit back toward a stable chair, keep heels down, then stand.'],['Wall push-up','Hands on wall, body straight; bend elbows and push back.'],['Supported reverse lunge','Hold a stable support, step back and bend gently.'],['Glute bridge','Lie on back with knees bent, lift hips gently.'],['Bird dog','On hands and knees extend opposite arm and leg.'],['Calf raise','Hold support, lift heels slowly and lower.']];if(['gym','dumbbells'].includes(p.equipment))moves.push(['Dumbbell row','Use a comfortable load and controlled motion.'],['Dumbbell squat','Keep a comfortable range and controlled motion.']);if(p.equipment==='gym')moves.push(['Leg press','Ask gym staff to demonstrate setup and safe range.']);if(p.equipment==='bands')moves.push(['Band row','Use a secure anchor and controlled motion.']);for(const [name,guide] of moves){const d=tile(name,guide,'lime');d.querySelector('.big').style.fontSize='18px';d.append(button('Log exercise',()=>form('Strength',{name})));main.append(d)}}
 if(tab==='Progress'){heading('Every step counts.');main.append(tile('Current / goal',w+' / '+p.goal+' kg'));section('Weight',true);section('Measurements',true)}
 if(tab==='Wellness'){heading('Mind over noise.');for(const k of ['Sleep','Wellness','Journal','Meditation'])section(k)}
-if(tab==='Settings'){heading('Make it yours.');main.append(button('Edit profile',()=>form('Profile',p)),button('Export backup',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:rows})],{type:'application/json'}));a.download='vital-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}));const file=document.createElement('input');file.type='file';file.accept='.json';file.onchange=async()=>{try{const x=JSON.parse(await file.files[0].text());if(x.version!==1||!Array.isArray(x.records)||x.records.some(r=>!fields[r.kind]||typeof r.id!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.day)||!r.data||typeof r.data!=='object'))throw Error('Invalid backup');if(confirm('Replace all local records?')){await tx('readwrite',async s=>{await req(s.clear());for(const r of x.records)await req(s.put(r))});await refresh()}}catch(e){alert(e.message)}};main.append(file,button('Delete all records',async()=>{if(confirm('Permanently delete all local records?')){await tx('readwrite',s=>req(s.clear()));await refresh()}}));}}
+if(tab==='Settings'){heading('Make it yours.');main.append(button('Edit profile',()=>form('Profile',p)),button('Export backup',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:rows})],{type:'application/json'}));a.download='vital-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}));const file=document.createElement('input');file.type='file';file.accept='.json';file.onchange=async()=>{try{const x=JSON.parse(await file.files[0].text());const records=validateBackup(x);if(confirm('Replace all local records?')){await tx('readwrite',async s=>{await req(s.clear());for(const r of records)await req(s.add(r))});await refresh()}}catch(e){alert(e.message)}};main.append(file,button('Delete all records',async()=>{if(confirm('Permanently delete all local records?')){await tx('readwrite',s=>req(s.clear()));await refresh()}}));}}
 $('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light')};document.body.classList.toggle('dark',localStorage.getItem('theme')==='dark');
 (async()=>{try{const r=indexedDB.open('vital',1);r.onupgradeneeded=()=>r.result.createObjectStore('records',{keyPath:'id'});db=await req(r);await refresh();if('serviceWorker'in navigator)await navigator.serviceWorker.register('./sw.js')}catch(e){main.textContent='Unable to initialise VITAL: '+e.message}})();
 
