@@ -14,6 +14,13 @@ const mime = {
   '.png': 'image/png',
 };
 
+async function waitForDialog(dialogs, count) {
+  for (let attempt = 0; attempt < 60 && dialogs.length < count; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(dialogs.length, count);
+}
+
 async function run() {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -79,7 +86,54 @@ async function run() {
     await page.getByText('ml: 350', { exact: false }).waitFor();
     await page.reload();
     await page.getByText('ml: 350', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const picker = page.locator('input[type=file]');
+    const downloadEvent = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export backup' }).click();
+    const backup = JSON.parse(await readFile(await (await downloadEvent).path(), 'utf8'));
+    const water = backup.records.find(record => record.kind === 'Water');
+    assert.equal(water.data.ml, 350);
+    const dialogs = [];
+    page.on('dialog', async dialog => {
+      dialogs.push([dialog.type(), dialog.message()]);
+      await dialog.accept();
+    });
+    const upload = (fileName, records) => picker.setInputFiles({
+      name: fileName, mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ version: 1, records })),
+    });
+    await upload('duplicate.json', [...backup.records, { ...water, data: { ml: 999 } }]);
+    await waitForDialog(dialogs, 1);
+    assert.deepEqual(dialogs[0], ['alert', 'Invalid backup: duplicate record ID.']);
+    await upload('malformed.json', [{ ...water, data: [] }]);
+    await waitForDialog(dialogs, 2);
+    assert.equal(dialogs[1][0], 'alert');
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await page.getByText('ml: 350', { exact: false }).waitFor();
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await upload('valid.json', backup.records.map(record =>
+      record.id === water.id ? { ...record, data: { ml: 425 } } : record));
+    await waitForDialog(dialogs, 3);
+    assert.deepEqual(dialogs[2], ['confirm', 'Replace all local records?']);
+    await page.waitForFunction(async () => {
+      const database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('vital', 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const value = await new Promise((resolve, reject) => {
+        const request = database.transaction('records').objectStore('records').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      database.close();
+      return value.some(record => record.kind === 'Water' && record.data.ml === 425);
+    });
+    await page.reload();
+    await page.getByText('ml: 425', { exact: false }).waitFor();
     assert.deepEqual(errors, []);
+    console.log('Backup smoke passed: duplicate and malformed imports rejected without replacement; exported records restored offline and survived reload.');
     console.log('PWA browser smoke passed: first visit, worker activation, offline query navigation, IndexedDB read and edit after reload, and unknown path 404.');
   } finally {
     if (browser) await browser.close();
