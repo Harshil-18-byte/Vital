@@ -25,3 +25,5 @@ flutter test --reporter expanded
 ```
 
 The unit tests cover finite-number parsing and local date keys. The onboarding widget test renders the actual first-run screen and checks that the Get Started action invokes profile setup. This does not replace a SQLite integration test or an install on Android.
+
+Use `ANDROID_HOME=/path/to/sdk bash VITAL/tool/verify_android_resources.sh` to compile and link the checked-in Android resources. It checks package, label, permission declaration and backup flag without claiming a runnable APK. The Android APK workflow separately runs the pinned Flutter checks and attempts the debug build.
