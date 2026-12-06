@@ -3,7 +3,8 @@ description: Personal offline health tracker
 publish_to: none
 version: 1.0.0+1
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ">=3.11.0 <4.0.0"
+  flutter: ">=3.41.0"
 dependencies:
   flutter:
     sdk: flutter
