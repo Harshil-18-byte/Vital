@@ -34,3 +34,9 @@ The prior 21-file Git bundle and `VITAL_QA.zip` matched byte for byte. Fifteen f
 - **Remote evidence:** `f6081667e13ad6a0eff78f47cdc84b92b992162a`, `7ee37609fd134bff3419ef762384e960234285bc`, `beb5409a4d92a344db4ec4bce78282151ba0fd5d`, `77a4a85af140f17431b598ba16fac9b363cc3c9d`, `360da310d3d4344449aa9e716eb289983a07f7f3`.
 - **Remaining:** A failed cache install after successful script registration is separate; Android Chrome install and deployment still need verification.
 - **Next objective:** Run Flutter analysis and tests, fix the first native build blocker, and check in the Android project once the toolchain can validate it.
+
+## Iteration 004: Native compile baseline (in progress)
+
+- **Defect found:** Dart 3.11 could not parse the Flutter onboarding layout because its outer Center widget was missing a closing parenthesis.
+- **Repair:** `VITAL/lib/main.dart` now parses, along with all other native source and current tests. The targeted repair is on `main` in `c633916e363fe3872a44a580d25531383ca6e35c`.
+- **Verification still required:** Flutter analysis and test execution, native project build and runtime acceptance are not yet verified. This in-progress entry does not count as a completed iteration.
