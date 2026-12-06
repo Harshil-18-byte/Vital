@@ -63,6 +63,36 @@ if(tab==='Progress'){heading('Every step counts.');main.append(tile('Current / g
 if(tab==='Wellness'){heading('Mind over noise.');for(const k of ['Sleep','Wellness','Journal','Meditation'])section(k)}
 if(tab==='Settings'){heading('Make it yours.');main.append(button('Edit profile',()=>form('Profile',p)),button('Export backup',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:rows})],{type:'application/json'}));a.download='vital-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}));const file=document.createElement('input');file.type='file';file.accept='.json';file.onchange=async()=>{try{const x=JSON.parse(await file.files[0].text());const records=validateBackup(x);if(confirm('Replace all local records?')){await tx('readwrite',async s=>{await req(s.clear());for(const r of records)await req(s.add(r))});await refresh()}}catch(e){alert(e.message)}};main.append(file,button('Delete all records',async()=>{if(confirm('Permanently delete all local records?')){await tx('readwrite',s=>req(s.clear()));await refresh()}}));}}
 $('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light')};document.body.classList.toggle('dark',localStorage.getItem('theme')==='dark');
-(async()=>{try{const r=indexedDB.open('vital',1);r.onupgradeneeded=()=>r.result.createObjectStore('records',{keyPath:'id'});db=await req(r);await refresh();if('serviceWorker'in navigator)await navigator.serviceWorker.register('./sw.js')}catch(e){main.textContent='Unable to initialise VITAL: '+e.message}})();
+function showOfflineStatus(message) {
+  const status = $('offline-status');
+  status.textContent = message;
+  status.hidden = false;
+}
+
+async function registerOfflineWorker() {
+  if (!('serviceWorker' in navigator)) {
+    showOfflineStatus('Offline launch is not supported in this browser. You can still use VITAL while this page is open.');
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+  } catch (error) {
+    console.warn('VITAL service worker registration failed.', error);
+    showOfflineStatus('Offline setup failed. You can still use VITAL and access your saved records. Reload while connected to retry.');
+  }
+}
+
+(async () => {
+  try {
+    const request = indexedDB.open('vital', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('records', { keyPath: 'id' });
+    db = await req(request);
+    await refresh();
+  } catch (error) {
+    main.textContent = 'Unable to open local VITAL storage: ' + error.message;
+    return;
+  }
+  await registerOfflineWorker();
+})();
 
 async function lookupFood(){const code=prompt('Enter product barcode');if(!code)return;if(!/^\d{8,14}$/.test(code))throw Error('Invalid barcode');const r=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields=product_name,nutriments');if(!r.ok)throw Error('Lookup unavailable');const x=await r.json();if(x.status!==1||!x.product)throw Error('Product not found');const n=x.product.nutriments||{},d={name:x.product.product_name||'',barcode:code,source:'Open Food Facts',retrieved:day()};for(const [k,v] of Object.entries({kcal:'energy-kcal_100g',protein:'proteins_100g',carbs:'carbohydrates_100g',fat:'fat_100g',fiber:'fiber_100g'})){if(typeof n[v]==='number'&&Number.isFinite(n[v]))d[k]=n[v];}alert('Source: Open Food Facts. Verify against packaging; fill missing fields only if known.');form('Catalog',d);}
