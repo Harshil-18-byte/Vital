@@ -25,3 +25,12 @@ The prior 21-file Git bundle and `VITAL_QA.zip` matched byte for byte. Fifteen f
 - **Remote evidence:** `f21bdeada1c5f1341e722ba029e14c52f55635a7` (backup validation), `204f259b17ce2ebe4b6543daea82bc4663ce416f` (cache), `e0f8f93f876dcd61f2183001f03f75738da84e23` (test), and `c25987e074f906df5f0ef85deb281a6502bf8b69` (test documentation).
 - **Remaining:** This iteration did not add encrypted backups, schema migrations, native restore verification or Android Chrome installation.
 - **Next objective:** Keep local app and data access functional when service worker registration fails.
+
+## Iteration 003: Preserve local access when offline setup fails
+
+- **Requirement and defect:** A service worker registration error used the same catch path as failed database startup and replaced the rendered VITAL interface. A temporary server failure could block access to otherwise working local records.
+- **Changes:** Separate IndexedDB initialization from service worker registration, report degraded offline capability in an accessible live status, style the status for light and dark themes, and bump the precache version.
+- **Tests:** The previous version failed the browser regression with an HTTP 503 response for the worker script. Updated Chromium passed first-time setup, saving and reloading a water record with the worker still unavailable. Offline launch/edit and backup regressions, syntax checks and 800 calculation assertions also passed.
+- **Remote evidence:** `f6081667e13ad6a0eff78f47cdc84b92b992162a`, `7ee37609fd134bff3419ef762384e960234285bc`, `beb5409a4d92a344db4ec4bce78282151ba0fd5d`, `77a4a85af140f17431b598ba16fac9b363cc3c9d`, `360da310d3d4344449aa9e716eb289983a07f7f3`.
+- **Remaining:** A failed cache install after successful script registration is separate; Android Chrome install and deployment still need verification.
+- **Next objective:** Run Flutter analysis and tests, fix the first native build blocker, and check in the Android project once the toolchain can validate it.
