@@ -31,15 +31,17 @@ async function createProfile(page) {
 }
 
 async function run() {
+  let partialPrecacheBlocked = true;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
-    const prefix = ['/blocked/', '/preview/', '/vital/'].find(prefix => url.pathname.startsWith(prefix));
+    const prefix = ['/blocked/', '/partial/', '/preview/', '/vital/'].find(prefix => url.pathname.startsWith(prefix));
     if (!prefix) {
       response.writeHead(404).end();
       return;
     }
     const file = url.pathname.slice(prefix.length) || 'index.html';
-    if (prefix === '/blocked/' && file === 'sw.js') {
+    if ((prefix === '/blocked/' && file === 'sw.js') ||
+        (prefix === '/partial/' && file === 'icon-512.png' && partialPrecacheBlocked)) {
       response.writeHead(503).end();
       return;
     }
@@ -78,6 +80,29 @@ async function run() {
     await blockedPage.getByText('ml: 180', { exact: false }).waitFor();
     await blocked.close();
     console.log('Registration failure smoke passed: an unavailable worker did not block onboarding or saved records.');
+
+    const partial = await browser.newContext();
+    const partialPage = await partial.newPage();
+    const partialRoot = 'http://127.0.0.1:' + server.address().port + '/partial/';
+    await partialPage.goto(partialRoot);
+    await partialPage.getByRole('status').getByText('Offline setup failed.', { exact: false }).waitFor({ timeout: 8000 });
+    await createProfile(partialPage);
+    await partialPage.getByRole('button', { name: 'Add Water' }).click();
+    await partialPage.locator('[name="ml"]').fill('120');
+    await partialPage.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await partialPage.getByText('ml: 120', { exact: false }).waitFor({ timeout: 8000 });
+    partialPrecacheBlocked = false;
+    await partialPage.reload();
+    await partialPage.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', null, { timeout: 8000 });
+    await partialPage.reload();
+    await partialPage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await partial.setOffline(true);
+    await partialPage.reload();
+    await partialPage.getByText('ml: 120', { exact: false }).waitFor({ timeout: 8000 });
+    assert(!await partialPage.getByRole('status').isVisible());
+    await partial.close();
+    console.log('Precache failure smoke passed: local records remain usable and offline launch recovers after the asset is restored.');
 
     const sharedOrigin = await browser.newContext();
     const primary = await sharedOrigin.newPage();
