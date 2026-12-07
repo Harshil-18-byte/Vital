@@ -30,3 +30,42 @@ jobs:
           name: VITAL-debug-APK
           path: VITAL/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+  runtime:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VITAL-debug-APK
+          path: runtime-apk
+      - name: Install and relaunch VITAL offline on Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-35;google_apis;x86_64'
+          "$sdk/sdkmanager" --install "emulator" "platform-tools" "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/vital-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$sdk/avdmanager" create avd --name vital_verify --package "$image" <<< no
+          "$ANDROID_HOME/emulator/emulator" -avd vital_verify -port 5554 -no-window \
+            -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on \
+            > "$RUNNER_TEMP/vital-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; tail -n 30 "$RUNNER_TEMP/vital-emulator.log"' EXIT
+          timeout 180 adb -s emulator-5554 wait-for-device
+          for attempt in {1..120}; do
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then
+              adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+              adb -s emulator-5554 shell wm dismiss-keyguard
+              python3 VITAL/tool/verify_android_runtime.py emulator-5554 runtime-apk/app-debug.apk
+              exit 0
+            fi
+            kill -0 "$emulator_pid"
+            sleep 2
+          done
+          echo "Android emulator did not finish booting."
+          exit 1
