@@ -95,4 +95,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(db.rows.first['payload']! as String), {'kg': 72});
   });
+
+  testWidgets('historical progress excludes later weight entries', (
+    tester,
+  ) async {
+    final db = _RecordingDatabase();
+    Map<String, Object?> weight(int id, String day, double kg) => {
+      'id': id,
+      'kind': 'Weight',
+      'day': day,
+      'payload': jsonEncode({'kg': kg}),
+    };
+    db.rows
+      ..insert(0, weight(5, '2024-05-20', 95))
+      ..insert(2, weight(4, '2024-05-04', 69))
+      ..insert(3, weight(3, '2024-05-03', 60));
+
+    await tester.pumpWidget(MaterialApp(home: Home(db, () {}, false)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Progress'));
+    await tester.pumpAndSettle();
+
+    Future<void> selectDate(String current, String input) async {
+      await tester.tap(find.widgetWithText(TextButton, current));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byTooltip(DefaultMaterialLocalizations().inputDateModeButtonLabel),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), input);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    await selectDate(day(DateTime.now()), '05/10/2024');
+    expect(find.widgetWithText(TextButton, '2024-05-10'), findsOneWidget);
+    expect(find.text('71.0 kg → 70 kg'), findsOneWidget);
+    expect(find.text('+1.0 kg'), findsOneWidget);
+    expect(
+      find.text('7-day logged average through 2024-05-10: 70.0 kg'),
+      findsOneWidget,
+    );
+
+    await selectDate('2024-05-10', '05/02/2024');
+    expect(find.text('70.0 kg → 70 kg'), findsOneWidget);
+    expect(
+      find.text('7-day logged average through 2024-05-02: No records'),
+      findsOneWidget,
+    );
+  });
 }
