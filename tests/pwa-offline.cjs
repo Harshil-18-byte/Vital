@@ -99,7 +99,7 @@ async function run() {
     console.log('Registration failure smoke passed: an unavailable worker did not block onboarding or saved records.');
 
     const partial = await browser.newContext();
-    const partialPage = await partial.newPage();
+    let partialPage = await partial.newPage();
     const partialRoot = 'http://127.0.0.1:' + server.address().port + '/partial/';
     await partialPage.goto(partialRoot);
     await partialPage.getByRole('status').getByText('Offline setup failed.', { exact: false }).waitFor({ timeout: 8000 });
@@ -112,10 +112,11 @@ async function run() {
     await partialPage.reload();
     await partialPage.waitForFunction(async () =>
       (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', null, { timeout: 8000 });
-    await partialPage.reload();
-    await partialPage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await partialPage.close();
+    partialPage = await partial.newPage();
     await partial.setOffline(true);
-    await partialPage.reload();
+    await partialPage.goto(partialRoot);
+    await partialPage.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
     await partialPage.getByText('ml: 120', { exact: false }).waitFor({ timeout: 8000 });
     assert(!await partialPage.getByRole('status').isVisible());
     await partial.close();
@@ -271,6 +272,24 @@ async function run() {
     });
     await page.reload();
     await page.getByText('ml: 425', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Progress', exact: true }).click();
+    const selectedDate = page.locator('#main input[type=date]');
+    await selectedDate.fill('2024-05-10');
+    await page.getByRole('button', { name: 'Add Weight' }).click();
+    await page.locator('[name=kg]').fill('71');
+    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await page.getByText('2024-05-10 · kg: 71', { exact: true }).waitFor();
+    await selectedDate.fill('2024-05-20');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[name=kg]').fill('72');
+    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await page.getByText('2024-05-10 · kg: 72', { exact: true }).waitFor();
+    await selectedDate.fill('');
+    assert.equal(await selectedDate.inputValue(), '2024-05-20');
+    await page.reload();
+    await page.getByRole('button', { name: 'Progress', exact: true }).click();
+    await page.getByText('2024-05-10 · kg: 72', { exact: true }).waitFor();
+    console.log('Historical edit smoke passed: a weight entry kept its original date during an offline edit and after reload.');
     assert.deepEqual(errors, []);
     console.log('Backup smoke passed: duplicate and malformed imports rejected without replacement; exported records restored offline and survived reload.');
     console.log('PWA browser smoke passed: first visit, worker activation, offline query navigation, IndexedDB read and edit after reload, and unknown path 404.');
