@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = 8;
+const CACHE_VERSION = '9'; // Stamped for deployment.
 const scope = self.registration.scope;
 const root = new URL('./', scope);
 const cachePrefix = 'vital-app:' + root.pathname + ':v';
@@ -23,9 +23,9 @@ self.addEventListener('activate', event => {
     .filter(key => {
       if (!key.startsWith(cachePrefix)) return false;
       const version = key.slice(cachePrefix.length);
-      return /^\d+$/.test(version) && Number(version) < CACHE_VERSION;
+      return key !== CACHE && /^(?:\d+|[a-f0-9]{64})$/.test(version);
     })
-    .map(key => caches.delete(key)))));
+    .map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', event => {
