@@ -2,9 +2,11 @@
 
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { readFile } = require('node:fs/promises');
+const { cp, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { stagePwa } = require('../scripts/stage-pwa.cjs');
 
 const mime = {
   '.html': 'text/html',
@@ -31,10 +33,13 @@ async function createProfile(page) {
 }
 
 async function run() {
+  const temp = await mkdtemp(path.join(tmpdir(), 'vital-upgrade-'));
+  const source = path.join(__dirname, '../web');
+  let releaseDir = path.join(temp, 'initial');
   let partialPrecacheBlocked = true;
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
-    const prefix = ['/blocked/', '/partial/', '/preview/', '/vital/'].find(prefix => url.pathname.startsWith(prefix));
+    const prefix = ['/blocked/', '/partial/', '/preview/', '/upgrade/', '/vital/'].find(prefix => url.pathname.startsWith(prefix));
     if (!prefix) {
       response.writeHead(404).end();
       return;
@@ -50,7 +55,7 @@ async function run() {
       return;
     }
     try {
-      const body = await readFile(path.join(__dirname, '../web', file));
+      const body = await readFile(path.join(prefix === '/upgrade/' ? releaseDir : source, file));
       response.writeHead(200, {
         'Content-Type': mime[path.extname(file)] || 'application/octet-stream',
         'Cache-Control': 'no-store',
@@ -62,6 +67,18 @@ async function run() {
   await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).on('error', reject));
   let browser;
   try {
+    const firstRelease = await stagePwa(source, releaseDir);
+    assert.equal(await stagePwa(source, path.join(temp, 'identical')), firstRelease);
+    const changed = path.join(temp, 'changed');
+    await cp(source, changed, { recursive: true });
+    const changedIndex = path.join(changed, 'index.html');
+    const html = await readFile(changedIndex, 'utf8');
+    assert(html.includes('<title>VITAL.</title>'));
+    await writeFile(changedIndex, html.replace('<title>VITAL.</title>', '<title>VITAL. Update verification</title>'));
+    const secondDir = path.join(temp, 'updated');
+    const secondRelease = await stagePwa(changed, secondDir);
+    assert.notEqual(firstRelease, secondRelease);
+
     browser = await chromium.launch({
       executablePath: process.env.CHROMIUM_PATH || undefined,
       args: ['--no-sandbox'],
@@ -142,6 +159,40 @@ async function run() {
     }
     await sharedOrigin.close();
     console.log('Cache scope smoke passed: both installations reopen offline without sharing or deleting each other’s cache.');
+
+    const upgrade = await browser.newContext();
+    let installed = await upgrade.newPage();
+    const updateUrl = origin + '/upgrade/';
+    await installed.goto(updateUrl);
+    await createProfile(installed);
+    await installed.getByRole('button', { name: 'Add Water' }).click();
+    await installed.locator('[name="ml"]').fill('265');
+    await installed.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await installed.getByText('ml: 265', { exact: false }).waitFor();
+    await installed.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+    await installed.reload();
+    assert.equal(await installed.title(), 'VITAL.');
+    releaseDir = secondDir;
+    await installed.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => {}));
+    await installed.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.waiting?.state === 'installed', null, { timeout: 8000 });
+    await installed.reload();
+    assert.equal(await installed.title(), 'VITAL.');
+    await installed.close();
+    installed = await upgrade.newPage();
+    await installed.goto(origin + '/not-vital');
+    await installed.waitForFunction(async ([first, second]) => {
+      const keys = await caches.keys();
+      return !keys.includes('vital-app:/upgrade/:v' + first) &&
+        keys.includes('vital-app:/upgrade/:v' + second);
+    }, [firstRelease, secondRelease], { timeout: 8000 });
+    await upgrade.setOffline(true);
+    await installed.goto(updateUrl);
+    assert.equal(await installed.title(), 'VITAL. Update verification');
+    await installed.getByText('ml: 265', { exact: false }).waitFor();
+    await upgrade.close();
+    console.log('PWA update smoke passed: changed assets created a new release, active client stayed on its old shell, and the new shell reopened offline with existing records.');
 
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -226,6 +277,7 @@ async function run() {
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
+    await rm(temp, { recursive: true, force: true });
   }
 }
 
