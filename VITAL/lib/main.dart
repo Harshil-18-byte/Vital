@@ -17,7 +17,70 @@ double n(dynamic v){final x=double.tryParse('$v');return x!=null&&x.isFinite?x:0
 class Vital extends StatefulWidget { final Database db; const Vital(this.db,{super.key}); @override State<Vital> createState()=>_VitalState(); }
 const burgundy=Color(0xff500D12), cream=Color(0xffF3E9D7), pink=Color(0xffF49FC0), lime=Color(0xffC1DB66), forest=Color(0xff00664E), orange=Color(0xffFFB13B), lavender=Color(0xffA08BC5);
 ThemeData vitalTheme(bool dark){final ink=dark?cream:burgundy;final base=ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:burgundy,brightness:dark?Brightness.dark:Brightness.light).copyWith(primary:ink,onPrimary:dark?Colors.black:cream,surface:dark?const Color(0xff171313):cream,onSurface:ink),scaffoldBackgroundColor:dark?Colors.black:cream);return base.copyWith(textTheme:base.textTheme.apply(bodyColor:ink,displayColor:ink).copyWith(headlineMedium:TextStyle(fontSize:38,fontWeight:FontWeight.w900,letterSpacing:-1.8,height:1,color:ink),titleLarge:TextStyle(fontSize:23,fontWeight:FontWeight.w800,color:ink)),appBarTheme:AppBarTheme(backgroundColor:dark?Colors.black:cream,foregroundColor:ink,elevation:0,titleTextStyle:TextStyle(color:ink,fontSize:28,fontWeight:FontWeight.w900,letterSpacing:-2)),navigationBarTheme:NavigationBarThemeData(backgroundColor:dark?const Color(0xff171313):burgundy,indicatorColor:pink,iconTheme:WidgetStateProperty.resolveWith((states)=>IconThemeData(color:states.contains(WidgetState.selected)?burgundy:cream)),labelTextStyle:WidgetStatePropertyAll(TextStyle(color:cream,fontSize:11,fontWeight:FontWeight.w600))),inputDecorationTheme:InputDecorationTheme(filled:true,border:OutlineInputBorder(borderRadius:BorderRadius.circular(18),borderSide:BorderSide.none)),filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(minimumSize:const Size(0,48),shape:const StadiumBorder())));}
-class _VitalState extends State<Vital>{ bool dark=false; @override void initState(){super.initState();widget.db.query('entries',where: 'kind = ?',whereArgs:['Theme'],orderBy:'id DESC',limit:1).then((r){if(mounted&&r.isNotEmpty)setState(()=>dark=jsonDecode(r.first['payload'] as String)['dark']==true);});} Future<void> toggle() async {setState(()=>dark=!dark);await widget.db.transaction((t) async {await t.delete('entries',where:'kind = ?',whereArgs:['Theme']);await t.insert('entries',{'kind':'Theme','day':day(DateTime.now()),'payload':jsonEncode({'dark':dark})});});} @override Widget build(BuildContext context)=>MaterialApp(debugShowCheckedModeBanner:false,title:'VITAL',theme:vitalTheme(false),darkTheme:vitalTheme(true),themeMode:dark?ThemeMode.dark:ThemeMode.light,home:Home(widget.db,toggle,dark)); }
+class _VitalState extends State<Vital> {
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+  bool dark = false;
+  bool themeReady = false;
+  bool writingTheme = false;
+
+  @override
+  void initState() {
+    super.initState();
+    loadTheme();
+  }
+
+  Future<void> loadTheme() async {
+    try {
+      final rows = await widget.db.query('entries', where: 'kind = ?',
+          whereArgs: ['Theme'], orderBy: 'id DESC', limit: 1);
+      if (!mounted) return;
+      setState(() {
+        dark = rows.isNotEmpty &&
+            jsonDecode(rows.first['payload'] as String)['dark'] == true;
+        themeReady = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => themeReady = true);
+      messenger.currentState?.showSnackBar(
+        const SnackBar(content: Text('Could not read the saved theme.')),
+      );
+    }
+  }
+
+  Future<void> toggle() async {
+    if (!themeReady || writingTheme) return;
+    writingTheme = true;
+    final next = !dark;
+    try {
+      await widget.db.transaction((transaction) async {
+        await transaction.delete('entries', where: 'kind = ?', whereArgs: ['Theme']);
+        await transaction.insert('entries', {
+          'kind': 'Theme', 'day': day(DateTime.now()),
+          'payload': jsonEncode({'dark': next}),
+        });
+      });
+      if (mounted) setState(() => dark = next);
+    } catch (_) {
+      messenger.currentState?.showSnackBar(
+        const SnackBar(content: Text('Could not save the theme. Try again.')),
+      );
+    } finally {
+      writingTheme = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'VITAL',
+    theme: vitalTheme(false),
+    darkTheme: vitalTheme(true),
+    themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+    scaffoldMessengerKey: messenger,
+    home: Home(widget.db, toggle, dark, themeReady: themeReady),
+  );
+}
 class Field {final String key,label; final bool numeric; const Field(this.key,this.label,[this.numeric=true]);}
 const specs=<String,List<Field>>{
 'Food':[Field('name','Food / meal',false),Field('grams','Serving (g)'),Field('kcal','Calories per 100 g'),Field('protein','Protein per 100 g'),Field('carbs','Carbohydrate per 100 g'),Field('fat','Fat per 100 g'),Field('fiber','Fibre per 100 g'),Field('meal','Meal category',false),Field('barcode','Barcode (optional)',false)],
@@ -43,7 +106,7 @@ class VitalWelcome extends StatelessWidget {
   );
 }
 
-class Home extends StatefulWidget {final Database db; final VoidCallback toggle; final bool dark; const Home(this.db,this.toggle,this.dark,{super.key}); @override State<Home> createState()=>_HomeState();}
+class Home extends StatefulWidget {final Database db; final VoidCallback toggle; final bool dark; final bool themeReady; const Home(this.db,this.toggle,this.dark,{super.key,this.themeReady=true}); @override State<Home> createState()=>_HomeState();}
 class _HomeState extends State<Home>{List<Map<String,dynamic>> rows=[]; int tab=0; DateTime selected=DateTime.now(); String query=''; bool loading=true; @override void initState(){super.initState();load();} Future<void> load() async {final r=await widget.db.query('entries',orderBy:'day DESC,id DESC');if(mounted)setState((){rows=r.map((e)=>{...(jsonDecode(e['payload'] as String) as Map<String,dynamic>),...e}).toList();loading=false;});} List<Map<String,dynamic>> kind(String k)=>rows.where((e)=>e['kind']==k).toList(); List<Map<String,dynamic>> today(String k)=>kind(k).where((e)=>e['day']==day(selected)).toList(); Map<String,dynamic> get profile=>kind('Profile').firstOrNull??{}; 
 List<Map<String,dynamic>> get weightsThroughSelectedDay {
   final cutoff = day(selected);
@@ -84,6 +147,12 @@ final avg = recent.isEmpty ? null : recent.fold(0.0, (total, entry) => total + n
 final change = weight - n(profile['start']);
 return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Every step\ncounts.',style:Theme.of(context).textTheme.headlineMedium),banner('Your journey','${weight.toStringAsFixed(1)} kg → ${n(profile['goal']).round()} kg',pink,()=>edit('Weight'),'LOG WEIGHT'),metric('Change from start','${change > 0 ? '+' : ''}${change.toStringAsFixed(1)} kg'),Text('7-day logged average through $selectedKey: ${avg == null ? 'No records' : '${avg.toStringAsFixed(1)} kg'}'),if(w.length>1)SizedBox(height:160,child:CustomPaint(painter:Trend(w.reversed.map((e)=>n(e['kg'])).toList()),size:Size.infinite)),HealthInsights(weights:w,goal:n(profile['goal'])),section('Weight',all:true),section('Measurements',all:true),TextButton(onPressed:photo,child:const Text('Import private progress photo')),...kind('Photo').map((e)=>ListTile(leading:Image.file(File(e['path']),width:60,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),title:Text(e['day']),trailing:IconButton(onPressed:()=>remove(e),icon:const Icon(Icons.delete_outline))))]);}
 Widget wellness()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Mind over\nnoise.',style:Theme.of(context).textTheme.headlineMedium),banner('Check in.','Make time for rest and reflection.',lavender,()=>edit('Wellness'),'LOG WELLNESS'),FilledButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>FocusPage(onSave:(minutes)=>save('Meditation',{'minutes':minutes})))),child:const Text('BREATHING & MEDITATION')),Text('Meditation today: ${sum('Meditation','minutes').toStringAsFixed(1)} min'),section('Sleep'),section('Wellness'),section('Journal'),const Text('Wellness scores are self-reported, not a diagnosis. Seek professional support for persistent distress.')]);
-@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VITAL.'),actions:[IconButton(onPressed:widget.toggle,icon:Icon(widget.dark?Icons.light_mode:Icons.dark_mode)),PopupMenuButton<String>(onSelected:(v){if(v=='profile')edit('Profile',initial:profile);if(v=='export')export();if(v=='backup')backup();if(v=='restore')restore();if(v=='csv')csvExport();},itemBuilder:(_)=>const [PopupMenuItem(value:'profile',child:Text('Profile & targets')),PopupMenuItem(value:'export',child:Text('Export JSON')),PopupMenuItem(value:'csv',child:Text('Export CSV')),PopupMenuItem(value:'backup',child:Text('Full backup')),PopupMenuItem(value:'restore',child:Text('Restore backup'))])]),body:loading?const Center(child:CircularProgressIndicator()):profile.isEmpty?VitalWelcome(onStart: () => edit('Profile')):ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()async{final d=await showDatePicker(context:context,initialDate:selected,firstDate:DateTime(2000),lastDate:DateTime.now());if(d!=null&&mounted)setState(()=>selected=d);},child:Text(day(selected))),[dashboard,nutrition,training,progress,wellness][tab]()]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.dashboard_outlined),label:'Home'),NavigationDestination(icon:Icon(Icons.restaurant),label:'Food'),NavigationDestination(icon:Icon(Icons.fitness_center),label:'Training'),NavigationDestination(icon:Icon(Icons.show_chart),label:'Progress'),NavigationDestination(icon:Icon(Icons.self_improvement),label:'Wellness')]));}
+@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VITAL.'),actions:[Semantics(
+  label: widget.dark ? 'Switch to light theme' : 'Switch to dark theme',
+  child: IconButton(
+    onPressed: widget.themeReady ? widget.toggle : null,
+    icon: Icon(widget.dark ? Icons.light_mode : Icons.dark_mode),
+  ),
+),PopupMenuButton<String>(onSelected:(v){if(v=='profile')edit('Profile',initial:profile);if(v=='export')export();if(v=='backup')backup();if(v=='restore')restore();if(v=='csv')csvExport();},itemBuilder:(_)=>const [PopupMenuItem(value:'profile',child:Text('Profile & targets')),PopupMenuItem(value:'export',child:Text('Export JSON')),PopupMenuItem(value:'csv',child:Text('Export CSV')),PopupMenuItem(value:'backup',child:Text('Full backup')),PopupMenuItem(value:'restore',child:Text('Restore backup'))])]),body:loading?const Center(child:CircularProgressIndicator()):profile.isEmpty?VitalWelcome(onStart: () => edit('Profile')):ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()async{final d=await showDatePicker(context:context,initialDate:selected,firstDate:DateTime(2000),lastDate:DateTime.now());if(d!=null&&mounted)setState(()=>selected=d);},child:Text(day(selected))),[dashboard,nutrition,training,progress,wellness][tab]()]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.dashboard_outlined),label:'Home'),NavigationDestination(icon:Icon(Icons.restaurant),label:'Food'),NavigationDestination(icon:Icon(Icons.fitness_center),label:'Training'),NavigationDestination(icon:Icon(Icons.show_chart),label:'Progress'),NavigationDestination(icon:Icon(Icons.self_improvement),label:'Wellness')]));}
 class Trend extends CustomPainter{final List<double> values;Trend(this.values);@override void paint(Canvas c,Size s){final min=values.reduce((a,b)=>a<b?a:b);final max=values.reduce((a,b)=>a>b?a:b);final path=Path();for(var i=0;i<values.length;i++){final x=8+(s.width-16)*i/(values.length-1);final y=s.height-8-(s.height-16)*(values[i]-min)/(max==min?1:max-min);if(i==0){path.moveTo(x,y);}else{path.lineTo(x,y);}}c.drawPath(path,Paint()..color=const Color(0xff568c70)..strokeWidth=2..style=PaintingStyle.stroke);}@override bool shouldRepaint(Trend old)=>true;}
 class ScanPage extends StatefulWidget{const ScanPage({super.key});@override State<ScanPage> createState()=>_ScanState();}class _ScanState extends State<ScanPage>{bool done=false;@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Scan food barcode')),body:MobileScanner(onDetect:(capture){final code=capture.barcodes.firstOrNull?.rawValue;if(!done&&code!=null){done=true;Navigator.pop(context,code);}}));}
