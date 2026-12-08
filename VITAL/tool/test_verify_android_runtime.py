@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from verify_android_runtime import control_center, PACKAGE, read_version_code
+from verify_android_runtime import control_center, launch, PACKAGE, read_version_code
 
 
 class UiHierarchyTest(unittest.TestCase):
@@ -30,3 +31,19 @@ class UiHierarchyTest(unittest.TestCase):
         self.assertEqual(control_center(xml, "vital-weight-kg"), (20, 50))
         self.assertEqual(control_center(xml, "Progress"), (40, 60))
         self.assertIsNone(control_center(xml, "Pro"))
+
+
+class LaunchTest(unittest.TestCase):
+    @patch("verify_android_runtime.adb")
+    def test_start_does_not_depend_on_android_draw_timeout(self, adb):
+        adb.return_value = f"Starting: Intent {{ cmp={PACKAGE}/.MainActivity }}"
+        launch("emulator-5554")
+        adb.assert_called_once_with(
+            "emulator-5554", "shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity"
+        )
+
+    @patch("verify_android_runtime.adb")
+    def test_rejected_start_still_fails(self, adb):
+        adb.return_value = "Starting: Intent {}\nError type 3"
+        with self.assertRaisesRegex(RuntimeError, "declined to start"):
+            launch("emulator-5554")
