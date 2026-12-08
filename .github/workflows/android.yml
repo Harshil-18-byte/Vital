@@ -30,6 +30,23 @@ jobs:
           name: VITAL-debug-APK
           path: VITAL/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+      - name: Build a same-signer APK with a higher version code
+        run: |
+          set -euo pipefail
+          aapt2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          test -x "$aapt2"
+          base_apk=build/app/outputs/flutter-apk/app-debug.apk
+          base_code="$("$aapt2" dump badging "$base_apk" | sed -n "s/^package: .*versionCode='\([0-9][0-9]*\)'.*/\1/p")"
+          [[ "$base_code" =~ ^[0-9]+$ ]]
+          flutter build apk --debug --no-pub --build-number "$((base_code + 1))"
+          mkdir -p build/upgrade-test
+          cp "$base_apk" build/upgrade-test/app-next.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VITAL-upgrade-test-APK
+          path: VITAL/build/upgrade-test/app-next.apk
+          if-no-files-found: error
+          retention-days: 1
   runtime:
     needs: build
     runs-on: ubuntu-24.04
@@ -39,6 +56,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: VITAL-debug-APK
+          path: runtime-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: VITAL-upgrade-test-APK
           path: runtime-apk
       - name: Install and relaunch VITAL offline on Android
         shell: bash
@@ -64,7 +85,7 @@ jobs:
             if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then
               adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
               adb -s emulator-5554 shell wm dismiss-keyguard
-              python3 VITAL/tool/verify_android_runtime.py emulator-5554 runtime-apk/app-debug.apk
+              python3 VITAL/tool/verify_android_runtime.py emulator-5554 runtime-apk/app-debug.apk runtime-apk/app-next.apk
               exit 0
             fi
             kill -0 "$emulator_pid"
