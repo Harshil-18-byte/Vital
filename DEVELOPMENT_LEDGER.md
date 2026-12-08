@@ -147,3 +147,11 @@ The [first Android runtime run](https://github.com/Harshil-18-byte/Vital/actions
 - **Tests:** Flutter analysis and all nine tests passed. The new widget test opened the actual native food form, saved a record with absent energy, verified the storage call retained null and checked both the Food screen and Home dashboard. Unit tests covered true zero, unknown, empty days, serving conversion and invalid inputs. This is not an Android SQLite restore/runtime test for the new food flow.
 - **Remote:** `f6ab6b6724406f7dd52a6c9c116789964793a284`, `6b6de0449cb9a1baa4144a6f8891d7e38c54a737`, `e16f1cef7c2d8ade78e9480ef3c3d522345fac79` each changed exactly one file and matched the tested blobs on main. Fifteen distinct iterations are verified; 005 is not counted separately.
 - **Next:** Extend the Android runtime check to a health log and a version-changing install, then verify the hosted PWA install and offline on Android Chrome.
+
+## Iteration 017: Test a real Android package version increase
+
+- **Requirement and verification gap:** The successful 014 test reinstalled the same APK. It did not prove Android accepted a higher version or retained the SQLite preference through that update.
+- **Changes:** Build a temporary second debug APK with the same package and key but an incremented Android version code. Verify the emulator's installed version before and after the in-place update, then reopen offline and check the previously saved theme. Keep the candidate separate from the ordinary downloadable debug artifact.
+- **Verified locally:** Both Python driver tests, the Android version-code extraction, workflow artifact wiring and shell syntax passed. [Iteration 016 Android run](https://github.com/Harshil-18-byte/Vital/actions/runs/47964640268) also completed successfully.
+- **Remote files:** `25abbdc1439ac183c8f974b30607197b98973a59`, `9d995c5d07b9481a620310ca0269f6bfdae2ebdc`, `9fcc9b2077deb70bc329968d02362609b35fb000` each changed one file and matched the local tested blobs.
+- **Pending runtime evidence:** [Upgrade test run 47973867703](https://github.com/Harshil-18-byte/Vital/actions/runs/47973867703) was in progress at this check. Count remains fifteen until the emulator result is verified. This upgrades the package, not the SQLite schema. A real health record and physical Android Chrome installation still need their own tests.
