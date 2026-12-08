@@ -67,7 +67,14 @@ void main() {
     final db = _RecordingDatabase();
     await tester.pumpWidget(MaterialApp(home: Home(db, () {}, false)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Progress'));
+    final progressControl = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.identifier == 'vital-nav-progress',
+    );
+    expect(progressControl, findsOneWidget);
+    await tester.tap(progressControl);
+
     await tester.pumpAndSettle();
     final pastEntry = find.text('2024-05-10');
     await tester.scrollUntilVisible(pastEntry, 120);
@@ -121,7 +128,14 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(home: Home(db, () {}, false)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Progress'));
+    final progressControl = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.identifier == 'vital-nav-progress',
+    );
+    expect(progressControl, findsOneWidget);
+    await tester.tap(progressControl);
+
     await tester.pumpAndSettle();
 
     Future<void> selectDate(String current, String input) async {
