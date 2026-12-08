@@ -40,6 +40,201 @@ function validateBackup(backup) {
   return backup.records;
 }
 
+const encryptedBackupFormat = 'VITAL encrypted backup';
+const backupByteLimit = 100 * 1024 * 1024;
+const backupContext = new TextEncoder().encode('VITAL encrypted backup v1');
+
+function backupCrypto() {
+  if (!globalThis.crypto?.subtle) {
+    throw Error('Encrypted backups require a supported browser on a secure VITAL address.');
+  }
+  return globalThis.crypto;
+}
+
+function encodeBackupBytes(bytes) {
+  const chunks = [];
+  for (let offset = 0; offset < bytes.length; offset += 16384) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 16384)));
+  }
+  return btoa(chunks.join(''));
+}
+
+function decodeBackupBytes(value) {
+  if (typeof value !== 'string') throw Error('Invalid encrypted backup.');
+  try {
+    return Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  } catch {
+    throw Error('Invalid encrypted backup.');
+  }
+}
+
+async function backupKey(passphrase, salt, usage) {
+  const subtle = backupCrypto().subtle;
+  const material = await subtle.importKey('raw', new TextEncoder().encode(passphrase),
+    'PBKDF2', false, ['deriveKey']);
+  return subtle.deriveKey({name:'PBKDF2', hash:'SHA-256', salt, iterations:600000},
+    material, {name:'AES-GCM', length:256}, false, [usage]);
+}
+
+function backupCipher(iv) {
+  return {name:'AES-GCM', iv, additionalData:backupContext, tagLength:128};
+}
+
+async function lockBackup(contents, passphrase) {
+  const crypto = backupCrypto();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await backupKey(passphrase, salt, 'encrypt');
+  const ciphertext = await crypto.subtle.encrypt(backupCipher(iv), key,
+    new TextEncoder().encode(contents));
+  return {format:encryptedBackupFormat, version:1, salt:encodeBackupBytes(salt),
+    iv:encodeBackupBytes(iv), ciphertext:encodeBackupBytes(new Uint8Array(ciphertext))};
+}
+
+async function unlockBackup(backup, passphrase) {
+  if (backup.version !== 1) throw Error('Unsupported encrypted backup version.');
+  const salt = decodeBackupBytes(backup.salt);
+  const iv = decodeBackupBytes(backup.iv);
+  const ciphertext = decodeBackupBytes(backup.ciphertext);
+  if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16) {
+    throw Error('Invalid encrypted backup.');
+  }
+  const key = await backupKey(passphrase, salt, 'decrypt');
+  let plain;
+  try {
+    plain = await backupCrypto().subtle.decrypt(backupCipher(iv), key, ciphertext);
+  } catch {
+    throw Error('Could not unlock the backup. Check the passphrase or use an undamaged file.');
+  }
+  return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(plain));
+}
+
+function requestBackupPassphrase(creating) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    const form = document.createElement('form');
+    const title = document.createElement('h2');
+    title.id = 'backup-passphrase-title';
+    title.textContent = creating ? 'Encrypt backup' : 'Unlock backup';
+    dialog.setAttribute('aria-labelledby', title.id);
+    function field(text) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.autocomplete = creating ? 'new-password' : 'current-password';
+      input.required = true;
+      input.maxLength = 1024;
+      if (creating) input.minLength = 12;
+      label.append(text, input);
+      form.append(label);
+      return input;
+    }
+    form.append(title);
+    if (creating) {
+      const help = document.createElement('p');
+      help.textContent = 'Use at least 12 characters. VITAL cannot recover a lost passphrase.';
+      form.append(help);
+    }
+    const password = field('Backup passphrase');
+    const repeat = creating ? field('Confirm backup passphrase') : null;
+    repeat?.addEventListener('input', () => repeat.setCustomValidity(''));
+    password.addEventListener('input', () => repeat?.setCustomValidity(''));
+    const submit = document.createElement('button');
+    submit.textContent = creating ? 'Encrypt and download' : 'Unlock';
+    submit.type = 'submit';
+    let passphrase = null;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (repeat && repeat.value !== password.value) {
+        repeat.setCustomValidity('The passphrases do not match.');
+        repeat.reportValidity();
+        return;
+      }
+      passphrase = password.value;
+      form.reset();
+      dialog.close();
+    });
+    form.append(submit, button('Cancel', () => dialog.close()));
+    form.lastElementChild.type = 'button';
+    dialog.addEventListener('close', () => {
+      form.reset();
+      dialog.remove();
+      resolve(passphrase);
+    }, {once:true});
+    dialog.append(form);
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+function downloadBackup(contents, name) {
+  const blob = new Blob([contents], {type:'application/json'});
+  if (blob.size > backupByteLimit) throw Error('The backup exceeds the 100 MB restore limit.');
+  const anchor = document.createElement('a');
+  anchor.href = URL.createObjectURL(blob);
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+}
+
+function backupSettings() {
+  const tools = document.createElement('section');
+  const heading = document.createElement('h2');
+  heading.textContent = 'Local backups';
+  const explanation = document.createElement('p');
+  explanation.textContent = 'Encrypted backups need a passphrase. Standard backups contain readable health records; keep them private.';
+  const plain = button('Export backup', async () => {
+    downloadBackup(JSON.stringify({version:1, records:rows}), 'vital-backup.json');
+  });
+  const encrypted = button('Export encrypted backup', async () => {
+    backupCrypto();
+    encrypted.disabled = true;
+    try {
+      const passphrase = await requestBackupPassphrase(true);
+      if (passphrase === null) return;
+      const contents = JSON.stringify({version:1, records:rows});
+      const sealed = await lockBackup(contents, passphrase);
+      downloadBackup(JSON.stringify(sealed), 'vital-encrypted-backup.json');
+    } finally {
+      encrypted.disabled = false;
+    }
+  });
+  const label = document.createElement('label');
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = '.json';
+  label.append('Restore backup', file);
+  file.onchange = async () => {
+    const [selected] = file.files;
+    if (!selected) return;
+    file.disabled = true;
+    try {
+      if (selected.size > backupByteLimit) throw Error('The backup exceeds 100 MB.');
+      let backup = JSON.parse(await selected.text());
+      if (backup?.format === encryptedBackupFormat) {
+        backupCrypto();
+        const passphrase = await requestBackupPassphrase(false);
+        if (passphrase === null) return;
+        backup = await unlockBackup(backup, passphrase);
+      }
+      const records = validateBackup(backup);
+      if (!confirm('Replace all local records?')) return;
+      await tx('readwrite', async store => {
+        await req(store.clear());
+        for (const record of records) await req(store.add(record));
+      });
+      await refresh();
+    } catch (error) {
+      alert(error instanceof SyntaxError ? 'Invalid backup: the file is not valid JSON.' : error.message);
+    } finally {
+      file.value = '';
+      file.disabled = false;
+    }
+  };
+  tools.append(heading, explanation, plain, encrypted, label);
+  return tools;
+}
+
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=x=>Number(x)||0;
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -105,7 +300,7 @@ if(tab==='Food'){heading('Fuel your body.');main.append(tile('Logged energy',nut
 if(tab==='Training'){heading('Move with purpose.');section('Activity');section('Strength');if(plan.paused||plan.blocked){main.append(document.createTextNode('Automatic training suggestions paused. Resume or update your profile when appropriate.'));return;}const moves=[['Chair squat','Sit back toward a stable chair, keep heels down, then stand.'],['Wall push-up','Hands on wall, body straight; bend elbows and push back.'],['Supported reverse lunge','Hold a stable support, step back and bend gently.'],['Glute bridge','Lie on back with knees bent, lift hips gently.'],['Bird dog','On hands and knees extend opposite arm and leg.'],['Calf raise','Hold support, lift heels slowly and lower.']];if(['gym','dumbbells'].includes(p.equipment))moves.push(['Dumbbell row','Use a comfortable load and controlled motion.'],['Dumbbell squat','Keep a comfortable range and controlled motion.']);if(p.equipment==='gym')moves.push(['Leg press','Ask gym staff to demonstrate setup and safe range.']);if(p.equipment==='bands')moves.push(['Band row','Use a secure anchor and controlled motion.']);for(const [name,guide] of moves){const d=tile(name,guide,'lime');d.querySelector('.big').style.fontSize='18px';d.append(button('Log exercise',()=>form('Strength',{name})));main.append(d)}}
 if(tab==='Progress'){heading('Every step counts.');main.append(tile('Current / goal',w+' / '+p.goal+' kg'));section('Weight',true);section('Measurements',true)}
 if(tab==='Wellness'){heading('Mind over noise.');for(const k of ['Sleep','Wellness','Journal','Meditation'])section(k)}
-if(tab==='Settings'){heading('Make it yours.');main.append(button('Edit profile',()=>form('Profile',p)),button('Export backup',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:rows})],{type:'application/json'}));a.download='vital-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}));const file=document.createElement('input');file.type='file';file.accept='.json';file.onchange=async()=>{try{const x=JSON.parse(await file.files[0].text());const records=validateBackup(x);if(confirm('Replace all local records?')){await tx('readwrite',async s=>{await req(s.clear());for(const r of records)await req(s.add(r))});await refresh()}}catch(e){alert(e.message)}};main.append(file,button('Delete all records',async()=>{if(confirm('Permanently delete all local records?')){await tx('readwrite',s=>req(s.clear()));await refresh()}}));}}
+if(tab==='Settings'){heading('Make it yours.');main.append(button('Edit profile',()=>form('Profile',p)),backupSettings(),button('Delete all records',async()=>{if(confirm('Permanently delete all local records?')){await tx('readwrite',s=>req(s.clear()));await refresh()}}));}}
 $('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light')};document.body.classList.toggle('dark',localStorage.getItem('theme')==='dark');
 const installButton = $('install-app');
 const installStatus = $('install-status');
