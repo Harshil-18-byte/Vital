@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = '11'; // Stamped for deployment.
+const CACHE_VERSION = '12'; // Stamped for deployment.
 const scope = self.registration.scope;
 const root = new URL('./', scope);
 const cachePrefix = 'vital-app:' + root.pathname + ':v';
