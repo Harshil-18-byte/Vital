@@ -331,6 +331,60 @@ async function run() {
     });
     await page.reload();
     await page.getByText('ml: 425', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Export encrypted backup' }).click();
+    const passphrase = 'Offline test - long passphrase';
+    await page.getByLabel('Backup passphrase', { exact: true }).fill(passphrase);
+    await page.getByLabel('Confirm backup passphrase', { exact: true }).fill('different passphrase');
+    await page.getByRole('button', { name: 'Encrypt and download' }).click();
+    assert.equal(await page.getByLabel('Confirm backup passphrase', { exact: true })
+      .evaluate(input => input.validationMessage), 'The passphrases do not match.');
+    await page.getByLabel('Confirm backup passphrase', { exact: true }).fill(passphrase);
+    const encryptedDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Encrypt and download' }).click();
+    const encrypted = JSON.parse(await readFile(await (await encryptedDownload).path(), 'utf8'));
+    assert.equal(encrypted.format, 'VITAL encrypted backup');
+    assert.equal(encrypted.version, 1);
+    assert.deepEqual(Object.keys(encrypted).sort(), ['ciphertext', 'format', 'iv', 'salt', 'version']);
+    assert.equal(Buffer.from(encrypted.iv, 'base64').length, 12);
+    assert.equal(Buffer.from(encrypted.salt, 'base64').length, 16);
+    const imported = page.getByLabel('Restore backup', { exact: true });
+    const importEncrypted = async (envelope, secret) => {
+      await imported.setInputFiles({
+        name: 'encrypted.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(envelope)),
+      });
+      await page.getByLabel('Backup passphrase', { exact: true }).fill(secret);
+      await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+    };
+    const unlockError = ['alert',
+      'Could not unlock the backup. Check the passphrase or use an undamaged file.'];
+    await importEncrypted(encrypted, 'incorrect passphrase');
+    await waitForDialog(dialogs, 4);
+    assert.deepEqual(dialogs[3], unlockError);
+    const corrupted = { ...encrypted, ciphertext:
+      (encrypted.ciphertext.startsWith('A') ? 'B' : 'A') + encrypted.ciphertext.slice(1) };
+    await importEncrypted(corrupted, passphrase);
+    await waitForDialog(dialogs, 5);
+    assert.deepEqual(dialogs[4], unlockError);
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await page.getByText('ml: 425', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('[name="ml"]').fill('510');
+    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await page.getByText('ml: 510', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await importEncrypted(encrypted, passphrase);
+    await waitForDialog(dialogs, 6);
+    assert.deepEqual(dialogs[5], ['confirm', 'Replace all local records?']);
+    // Refresh replaces the Settings file picker after the write has committed.
+    await imported.waitFor();
+    await page.waitForFunction(async () =>
+      (await tx('readonly', store => req(store.getAll())))
+        .some(record => record.kind === 'Water' && record.data.ml === 425));
+    await page.reload();
+    await page.getByText('ml: 425', { exact: false }).waitFor();
+    console.log('Encrypted backup smoke passed: incorrect passphrases and modified ciphertext were rejected; offline restore persisted.');
     await page.getByRole('button', { name: 'Progress', exact: true }).click();
     const selectedDate = page.locator('#main input[type=date]');
     await selectedDate.fill('2024-05-10');
