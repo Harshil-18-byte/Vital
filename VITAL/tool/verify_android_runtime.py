@@ -45,6 +45,7 @@ def ui_snapshot(serial):
 
 def await_control(serial, label):
     deadline = time.monotonic() + 40
+    xml = ""
     while time.monotonic() < deadline:
         xml = ui_snapshot(serial)
         if xml:
@@ -52,6 +53,12 @@ def await_control(serial, label):
             if pos:
                 return pos
         time.sleep(1)
+    if xml:
+        # The runner accepts only a fresh, isolated emulator with synthetic test data.
+        for node in list(ET.fromstring(xml).iter("node"))[:50]:
+            if node.get("package") == PACKAGE:
+                print({key: node.get(key) for key in
+                       ("resource-id", "text", "content-desc", "focused")}, flush=True)
     raise RuntimeError(f"VITAL did not show the expected control {label!r}.")
 
 
@@ -76,7 +83,9 @@ def fill_field(serial, identifier, value):
         point = control_center(xml, identifier) if xml else None
         if point:
             tap(serial, point)
+            time.sleep(0.5)
             adb(serial, "shell", "input", "text", value)
+            time.sleep(0.3)
             ime = adb(serial, "shell", "dumpsys", "input_method")
             if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
                 adb(serial, "shell", "input", "keyevent", "KEYCODE_BACK")
@@ -95,7 +104,7 @@ def enter_weight(serial):
     }.items():
         fill_field(serial, "vital-profile-" + key, value)
     tap(serial, await_control(serial, "Save"))
-    tap(serial, await_control(serial, "Progress"))
+    tap(serial, await_control(serial, "vital-nav-progress"))
     tap(serial, await_control(serial, "LOG WEIGHT"))
     fill_field(serial, "vital-weight-kg", "73.4")
     tap(serial, await_control(serial, "Save"))
@@ -150,6 +159,10 @@ def run(serial, apk, upgrade):
     await_control(serial, "Switch to light theme")
     print("The saved theme survived reinstalling the same signed APK in place.", flush=True)
 
+    # Keep the long first-run form visible in this emulator test viewport.
+    adb(serial, "shell", "wm", "size", "1080x2400")
+    adb(serial, "shell", "wm", "density", "240")
+    await_control(serial, "GET STARTED")
     enter_weight(serial)
     before = installed_version(serial)
     adb(serial, "shell", "am", "force-stop", PACKAGE)
@@ -160,7 +173,7 @@ def run(serial, apk, upgrade):
     launch(serial)
     await_control(serial, "Switch to light theme")
     print(f"The saved theme survived the offline APK upgrade {before} → {after}.", flush=True)
-    tap(serial, await_control(serial, "Progress"))
+    tap(serial, await_control(serial, "vital-nav-progress"))
     await_control(serial, "73.4 kg → 75 kg")
     print("A weigh-in entered through VITAL survived the offline Android upgrade.", flush=True)
 
