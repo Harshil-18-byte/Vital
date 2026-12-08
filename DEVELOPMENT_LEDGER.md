@@ -179,3 +179,15 @@ The [first weigh-in job](https://github.com/Harshil-18-byte/Vital/actions/runs/4
 - **Tests:** Chromium saved a test label locally, reopened the app offline, entered its barcode, logged a serving from the matched label, and confirmed the expected known contribution without any Open Food Facts request. Other Chromium regressions, all calculation assertions, the Pages artifact tests and JavaScript syntax checks passed.
 - **Remote:** `6c6be46fd8271b26dab106c814777d405b05224b`, `72a15f8997d90ad2eb456e79fd7abd5c508889d4`, `bfa23fcccbe896095dc8c909940838323fe5a125` each changed one file and matched the verified local blobs. Seventeen distinct iterations are verified; 018 is pending and 005 is not counted separately.
 - **Next:** Verify this PWA deployment and the Android weigh-in retry. Android Chrome installation and offline launch remain open.
+
+### Iterations 018 and 019: Verified outcomes
+
+[Android run 47987133557](https://github.com/Harshil-18-byte/Vital/actions/runs/47987133557) built both APKs and passed the full Android runtime check. It opened VITAL in airplane mode, entered a profile and weigh-in through the app UI, upgraded Android package version 1 to 2, then reopened offline and confirmed the same recorded weight and theme. This closes 018. It is emulator evidence, not a physical-device test or database-schema migration. The deployed HTTPS `app.js` byte-matched the tested 019 commit, confirming offline saved-barcode lookup is published.
+
+## Iteration 020: Let eligible browsers open the VITAL installation prompt in-app
+
+- **Requirement and gap:** The PWA had a manifest but no discoverable in-app control for browsers that offer a native install prompt.
+- **Changes:** The header shows Install VITAL only while a usable browser prompt is available. Consumes each prompt once, hides the control after installation, and announces prompt errors without blocking the app. It does not claim install success from a click or attempt it without the user.
+- **Tests:** Chromium exercised the real app UI with controlled browser lifecycle events: unavailable prompt, single use, dismissal, prompt error, and installed state. The browser offline, nutrition, saved-barcode, backup and update regressions, Pages artifact tests, calculation assertions and syntax checks passed. These lifecycle tests do not substitute for native Android Chrome installation.
+- **Remote:** `94e7f4b88b276c46ebd20cd5e42587c02326b078`, `20c1bbd6bc240c172a7c35bf01176732ecaef50b`, `0be4feb6f20f6d20f0a6e907af2edcec76d68e82`, `bd17ac5ff2e74a336f8bd1e072c5786ddf42b6aa`, `1a29dbb3eaf74430d1fb9a21fe0c74d412300b96` each changed one file and matched verified local bytes. Nineteen distinct iterations are verified; 005 is not counted separately.
+- **Next:** Confirm publication of the new install control, then verify the standalone PWA on Android Chrome and add an actual SQLite reboot/backup test.
