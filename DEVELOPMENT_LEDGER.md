@@ -167,3 +167,15 @@ The [first Android runtime run](https://github.com/Harshil-18-byte/Vital/actions
 - **Verified locally:** Flutter analysis and all nine tests passed, including the weight-edit form identifier. All three Python tests passed; the new test covers identifier matching and multiline accessibility text. No Android health-record persistence is claimed from these checks.
 - **Remote files:** `a52ead70f38aa1a100afd0e73e57c06bda34babb`, `6bb93e5c15fd7a94ac01124d739e6c24364a888c`, `af8af0f02052b01e0b18dabda3a2541aaa7a8e34`, `11280c7f43f9c1e4927541da981a2c126534e4c9` each changed one intended file and matched tested bytes.
 - **Pending:** [Run 47980090329](https://github.com/Harshil-18-byte/Vital/actions/runs/47980090329) was in progress and 018 remains uncounted. Verify the Android end-to-end result, then check Chrome install and offline launch on Android.
+
+### Iteration 018: First Android UI run and retry
+
+The [first weigh-in job](https://github.com/Harshil-18-byte/Vital/actions/runs/47980090329) built both APKs and passed installation, same-version reinstall and the offline theme restart. It could not find the Progress control after attempting setup, so no weigh-in was verified. Verified file-specific commits `40629022784d5fd7d9210939410fdd2a28c0c4f2`, `74e7b86f3ba4a99cae172cd7d1a2a08d42bffa04`, `e691bc725acddd4058015bbc2601efa44a10221c` add a stable Progress identifier, test it in Flutter, and give the isolated emulator a taller viewport and useful failure diagnostics. Flutter analysis and all nine tests passed. [Replacement run 47987133557](https://github.com/Harshil-18-byte/Vital/actions/runs/47987133557) is pending. Keep 018 uncounted.
+
+## Iteration 019: Reuse saved barcode labels offline
+
+- **Requirement and defect:** The packaged-food lookup always sent a request to Open Food Facts even if the user had already saved that barcode in their local catalog. The barcode entry path therefore failed offline.
+- **Changes:** Trim the entered barcode and use a matching saved catalog label directly to open the serving form. Only an uncached lookup contacts the existing external source. No reference values were fabricated.
+- **Tests:** Chromium saved a test label locally, reopened the app offline, entered its barcode, logged a serving from the matched label, and confirmed the expected known contribution without any Open Food Facts request. Other Chromium regressions, all calculation assertions, the Pages artifact tests and JavaScript syntax checks passed.
+- **Remote:** `6c6be46fd8271b26dab106c814777d405b05224b`, `72a15f8997d90ad2eb456e79fd7abd5c508889d4`, `bfa23fcccbe896095dc8c909940838323fe5a125` each changed one file and matched the verified local blobs. Seventeen distinct iterations are verified; 018 is pending and 005 is not counted separately.
+- **Next:** Verify this PWA deployment and the Android weigh-in retry. Android Chrome installation and offline launch remain open.
