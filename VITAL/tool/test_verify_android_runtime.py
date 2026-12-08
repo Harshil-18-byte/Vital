@@ -19,3 +19,14 @@ class UiHierarchyTest(unittest.TestCase):
         self.assertEqual(read_version_code("  versionCode=12 minSdk=24 targetSdk=36"), 12)
         with self.assertRaisesRegex(RuntimeError, "verify the installed"):
             read_version_code("  versionName=1.2.3")
+
+    def test_target_matches_native_field_ids_and_multiline_accessibility(self):
+        xml = f"""<hierarchy>
+          <node package="{PACKAGE}" resource-id="{PACKAGE}:id/vital-weight-kg"
+            bounds="[12,20][28,80]" />
+          <node package="{PACKAGE}" content-desc="Progress&#10;Tab 4 of 5"
+            bounds="[20,40][60,80]" />
+        </hierarchy>"""
+        self.assertEqual(control_center(xml, "vital-weight-kg"), (20, 50))
+        self.assertEqual(control_center(xml, "Progress"), (40, 60))
+        self.assertIsNone(control_center(xml, "Pro"))
