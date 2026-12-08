@@ -245,3 +245,7 @@ The public HTTPS `index.html`, `app.js` and `sw.js` byte-matched the staged buil
 - **Tests:** Real offline Chromium exported and restored a passphrase-protected backup after editing a record. It refused mismatched confirmation, an incorrect passphrase, and modified ciphertext. The original records remained after rejection; the successful restore survived a reload. Existing offline, update and plaintext backup regressions passed, along with calculation, Pages artifact, syntax checks, and [web CI 48027127530](https://github.com/Harshil-18-byte/Vital/actions/runs/48027127530).
 - **Remote:** `f981e2e305f4313c007253e0d113d9e82d89e780` changes `web/app.js`, `22df29fffa8bd57124d1f6d1d3bb5b7673e95706` changes the offline browser tests, and `de19353b53422191f8692fe203d4cf956ece903f` adds `SECURITY.md`. Each single-file commit matched the tested blob. Twenty-one distinct iterations are verified; 005, 021 and 022 are not counted separately.
 - **Next:** Match the [Pages release 48027127654](https://github.com/Harshil-18-byte/Vital/actions/runs/48027127654) to the tested assets. Native encrypted backups, on-device installation in Android Chrome, and real Android reboot and restore verification are open.
+
+### Iteration 024: Encrypted backups verified live
+
+[Pages run 48027127654](https://github.com/Harshil-18-byte/Vital/actions/runs/48027127654) succeeded. The public HTTPS `app.js`, `index.html`, and `sw.js` byte-matched the tested release, fingerprint `7a4f05f5bbb80a4cf1dfadc5d4fdf8fe5fbaf97813623700dc73721286ceec98`.
