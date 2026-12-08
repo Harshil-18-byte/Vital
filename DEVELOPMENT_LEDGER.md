@@ -191,3 +191,15 @@ The [first weigh-in job](https://github.com/Harshil-18-byte/Vital/actions/runs/4
 - **Tests:** Chromium exercised the real app UI with controlled browser lifecycle events: unavailable prompt, single use, dismissal, prompt error, and installed state. The browser offline, nutrition, saved-barcode, backup and update regressions, Pages artifact tests, calculation assertions and syntax checks passed. These lifecycle tests do not substitute for native Android Chrome installation.
 - **Remote:** `94e7f4b88b276c46ebd20cd5e42587c02326b078`, `20c1bbd6bc240c172a7c35bf01176732ecaef50b`, `0be4feb6f20f6d20f0a6e907af2edcec76d68e82`, `bd17ac5ff2e74a336f8bd1e072c5786ddf42b6aa`, `1a29dbb3eaf74430d1fb9a21fe0c74d412300b96` each changed one file and matched verified local bytes. Nineteen distinct iterations are verified; 005 is not counted separately.
 - **Next:** Confirm publication of the new install control, then verify the standalone PWA on Android Chrome and add an actual SQLite reboot/backup test.
+
+### Iteration 020: Live install control
+
+The public HTTPS `index.html`, `app.js` and `sw.js` byte-matched the staged build, fingerprint `a65d5b63e7786d682ce72b4e9e564bc6b59e861895e7fa38edf149ee0d8770ca`. The PWA install control is deployed. A real standalone install on Android Chrome is still unverified.
+
+## Iteration 021: Recover from Android read failures and verify a full device reboot
+
+- **Requirement and defect:** A native record read failure could leave a loading indicator indefinitely. Earlier runtime tests confirmed app-process restart and package upgrade, but not persistence through an Android device reboot.
+- **Changes:** Show a local-record read error with a retry action instead of treating unreadable records as empty or keeping the spinner. Extend the pristine-device emulator test to verify a new Android boot marker, airplane mode, and the same weigh-in and theme after reboot.
+- **Local tests:** Flutter analysis and all ten tests passed. The new widget regression made the first native read fail and verified retry succeeded without incorrectly starting onboarding. The Android driver syntax and its three Python tests also passed.
+- **Remote:** `3cb93bb1f294f87302c0f7a9e27e35d0f7f40652`, `dee2b032a2d137a5f1e31245b87147a4d0bd7c9a`, `c784486aa6b75b549c4cf5857519e62fa07174ad` each changed exactly one file and matched local tested bytes.
+- **Pending:** [Android run 48004480751](https://github.com/Harshil-18-byte/Vital/actions/runs/48004480751) has not yet verified the full reboot. Nineteen iterations remain counted, excluding 005 and the pending full objective for 021. After checking runtime evidence, verify standalone Chrome and proceed to actual backup restoration tests.
