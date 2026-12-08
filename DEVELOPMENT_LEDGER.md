@@ -155,3 +155,15 @@ The [first Android runtime run](https://github.com/Harshil-18-byte/Vital/actions
 - **Verified locally:** Both Python driver tests, the Android version-code extraction, workflow artifact wiring and shell syntax passed. [Iteration 016 Android run](https://github.com/Harshil-18-byte/Vital/actions/runs/47964640268) also completed successfully.
 - **Remote files:** `25abbdc1439ac183c8f974b30607197b98973a59`, `9d995c5d07b9481a620310ca0269f6bfdae2ebdc`, `9fcc9b2077deb70bc329968d02362609b35fb000` each changed one file and matched the local tested blobs.
 - **Pending runtime evidence:** [Upgrade test run 47973867703](https://github.com/Harshil-18-byte/Vital/actions/runs/47973867703) was in progress at this check. Count remains fifteen until the emulator result is verified. This upgrades the package, not the SQLite schema. A real health record and physical Android Chrome installation still need their own tests.
+
+### Iteration 017: Android runtime outcome
+
+[Run 47973867703](https://github.com/Harshil-18-byte/Vital/actions/runs/47973867703) built both APKs and passed the emulator job. Android reported a package version-code change from 1 to 2; the saved dark theme remained available after reopening offline. This closes iteration 017 (sixteen verified total). It did not exercise a database-schema migration or a health record.
+
+## Iteration 018: Verify a user-entered Android weigh-in across upgrades
+
+- **Requirement and gap:** The Android upgrade smoke covered the theme but did not enter or verify a health record. The native form had no stable identifier usable by an external accessibility-driven test.
+- **Changes:** Add stable identifiers to native form fields without replacing their visible labels. The Android emulator smoke now attempts to fill the real first-run profile, enter a weigh-in through the Progress UI, and check the same weight after upgrading the actual APK while offline. Synthetic input is confined to the isolated test emulator.
+- **Verified locally:** Flutter analysis and all nine tests passed, including the weight-edit form identifier. All three Python tests passed; the new test covers identifier matching and multiline accessibility text. No Android health-record persistence is claimed from these checks.
+- **Remote files:** `a52ead70f38aa1a100afd0e73e57c06bda34babb`, `6bb93e5c15fd7a94ac01124d739e6c24364a888c`, `af8af0f02052b01e0b18dabda3a2541aaa7a8e34`, `11280c7f43f9c1e4927541da981a2c126534e4c9` each changed one intended file and matched tested bytes.
+- **Pending:** [Run 47980090329](https://github.com/Harshil-18-byte/Vital/actions/runs/47980090329) was in progress and 018 remains uncounted. Verify the Android end-to-end result, then check Chrome install and offline launch on Android.
