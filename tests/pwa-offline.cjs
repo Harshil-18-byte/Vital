@@ -195,6 +195,37 @@ async function run() {
     await upgrade.close();
     console.log('PWA update smoke passed: changed assets created a new release, active client stayed on its old shell, and the new shell reopened offline with existing records.');
 
+    const installContext = await browser.newContext();
+    const installPage = await installContext.newPage();
+    await installPage.goto(origin + '/vital/');
+    const installButton = installPage.getByRole('button', { name: 'Install VITAL', exact: true });
+    assert(!await installButton.isVisible());
+    async function offerInstall(shouldFail = false) {
+      return installPage.evaluate(fail => {
+        const event = new Event('beforeinstallprompt', { cancelable: true });
+        event.prompt = async () => {
+          window.testPromptCalls = (window.testPromptCalls || 0) + 1;
+          if (fail) throw new Error('Prompt unavailable for this test');
+          return { outcome: 'dismissed' };
+        };
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      }, shouldFail);
+    }
+    assert(await offerInstall());
+    await installButton.click();
+    await installButton.waitFor({ state: 'hidden' });
+    assert.equal(await installPage.evaluate(() => window.testPromptCalls), 1);
+    assert(await offerInstall(true));
+    await installButton.click();
+    await installPage.getByRole('status').getByText('Could not open the install prompt.', { exact: false }).waitFor();
+    await installPage.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+    assert(!await installButton.isVisible());
+    assert(!await offerInstall());
+    assert(!await installButton.isVisible());
+    await installContext.close();
+    console.log('Install UI smoke passed: unsupported shows no button, browser eligibility enables one prompt, errors are announced, and installation hides the control.');
+
     const context = await browser.newContext();
     const page = await context.newPage();
     page.setDefaultTimeout(6000);
