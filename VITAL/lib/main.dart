@@ -108,7 +108,27 @@ class VitalWelcome extends StatelessWidget {
 }
 
 class Home extends StatefulWidget {final Database db; final VoidCallback toggle; final bool dark; final bool themeReady; const Home(this.db,this.toggle,this.dark,{super.key,this.themeReady=true}); @override State<Home> createState()=>_HomeState();}
-class _HomeState extends State<Home>{List<Map<String,dynamic>> rows=[]; int tab=0; DateTime selected=DateTime.now(); String query=''; bool loading=true; @override void initState(){super.initState();load();} Future<void> load() async {final r=await widget.db.query('entries',orderBy:'day DESC,id DESC');if(mounted)setState((){rows=r.map((e)=>{...(jsonDecode(e['payload'] as String) as Map<String,dynamic>),...e}).toList();loading=false;});} List<Map<String,dynamic>> kind(String k)=>rows.where((e)=>e['kind']==k).toList(); List<Map<String,dynamic>> today(String k)=>kind(k).where((e)=>e['day']==day(selected)).toList(); Map<String,dynamic> get profile=>kind('Profile').firstOrNull??{}; 
+class _HomeState extends State<Home>{List<Map<String,dynamic>> rows=[]; int tab=0; DateTime selected=DateTime.now(); String query=''; bool loading=true; bool loadFailed=false;
+@override void initState(){super.initState();load();}
+Future<void> load() async {
+  try {
+    final stored = await widget.db.query('entries', orderBy: 'day DESC,id DESC');
+    final decoded = stored.map((entry) => {
+      ...(jsonDecode(entry['payload'] as String) as Map<String,dynamic>),
+      ...entry,
+    }).toList();
+    if (mounted) setState(() {
+      rows = decoded;
+      loading = false;
+      loadFailed = false;
+    });
+  } catch (_) {
+    if (mounted) setState(() {
+      loading = false;
+      loadFailed = true;
+    });
+  }
+} List<Map<String,dynamic>> kind(String k)=>rows.where((e)=>e['kind']==k).toList(); List<Map<String,dynamic>> today(String k)=>kind(k).where((e)=>e['day']==day(selected)).toList(); Map<String,dynamic> get profile=>kind('Profile').firstOrNull??{}; 
 List<Map<String,dynamic>> get weightsThroughSelectedDay {
   final cutoff = day(selected);
   // load() returns newest dates first, breaking same-day ties by record ID.
@@ -154,6 +174,14 @@ Widget wellness()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     onPressed: widget.themeReady ? widget.toggle : null,
     icon: Icon(widget.dark ? Icons.light_mode : Icons.dark_mode),
   ),
-),PopupMenuButton<String>(onSelected:(v){if(v=='profile')edit('Profile',initial:profile);if(v=='export')export();if(v=='backup')backup();if(v=='restore')restore();if(v=='csv')csvExport();},itemBuilder:(_)=>const [PopupMenuItem(value:'profile',child:Text('Profile & targets')),PopupMenuItem(value:'export',child:Text('Export JSON')),PopupMenuItem(value:'csv',child:Text('Export CSV')),PopupMenuItem(value:'backup',child:Text('Full backup')),PopupMenuItem(value:'restore',child:Text('Restore backup'))])]),body:loading?const Center(child:CircularProgressIndicator()):profile.isEmpty?VitalWelcome(onStart: () => edit('Profile')):ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()async{final d=await showDatePicker(context:context,initialDate:selected,firstDate:DateTime(2000),lastDate:DateTime.now());if(d!=null&&mounted)setState(()=>selected=d);},child:Text(day(selected))),[dashboard,nutrition,training,progress,wellness][tab]()]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:[const NavigationDestination(icon:Icon(Icons.dashboard_outlined),label:'Home'),const NavigationDestination(icon:Icon(Icons.restaurant),label:'Food'),const NavigationDestination(icon:Icon(Icons.fitness_center),label:'Training'),Semantics(identifier:'vital-nav-progress',child:const NavigationDestination(icon:Icon(Icons.show_chart),label:'Progress')),const NavigationDestination(icon:Icon(Icons.self_improvement),label:'Wellness')]));}
+),PopupMenuButton<String>(onSelected:(v){if(v=='profile')edit('Profile',initial:profile);if(v=='export')export();if(v=='backup')backup();if(v=='restore')restore();if(v=='csv')csvExport();},itemBuilder:(_)=>const [PopupMenuItem(value:'profile',child:Text('Profile & targets')),PopupMenuItem(value:'export',child:Text('Export JSON')),PopupMenuItem(value:'csv',child:Text('Export CSV')),PopupMenuItem(value:'backup',child:Text('Full backup')),PopupMenuItem(value:'restore',child:Text('Restore backup'))])]),body:loading?const Center(child:CircularProgressIndicator()):loadFailed?Center(
+  child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+    const Text('Could not read local VITAL records. Retry to reopen them.',textAlign:TextAlign.center),
+    FilledButton(onPressed:(){
+      setState(()=>loading=true);
+      load();
+    },child:const Text('Retry loading')),
+  ])),
+):profile.isEmpty?VitalWelcome(onStart: () => edit('Profile')):ListView(padding:const EdgeInsets.all(16),children:[TextButton(onPressed:()async{final d=await showDatePicker(context:context,initialDate:selected,firstDate:DateTime(2000),lastDate:DateTime.now());if(d!=null&&mounted)setState(()=>selected=d);},child:Text(day(selected))),[dashboard,nutrition,training,progress,wellness][tab]()]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:[const NavigationDestination(icon:Icon(Icons.dashboard_outlined),label:'Home'),const NavigationDestination(icon:Icon(Icons.restaurant),label:'Food'),const NavigationDestination(icon:Icon(Icons.fitness_center),label:'Training'),Semantics(identifier:'vital-nav-progress',child:const NavigationDestination(icon:Icon(Icons.show_chart),label:'Progress')),const NavigationDestination(icon:Icon(Icons.self_improvement),label:'Wellness')]));}
 class Trend extends CustomPainter{final List<double> values;Trend(this.values);@override void paint(Canvas c,Size s){final min=values.reduce((a,b)=>a<b?a:b);final max=values.reduce((a,b)=>a>b?a:b);final path=Path();for(var i=0;i<values.length;i++){final x=8+(s.width-16)*i/(values.length-1);final y=s.height-8-(s.height-16)*(values[i]-min)/(max==min?1:max-min);if(i==0){path.moveTo(x,y);}else{path.lineTo(x,y);}}c.drawPath(path,Paint()..color=const Color(0xff568c70)..strokeWidth=2..style=PaintingStyle.stroke);}@override bool shouldRepaint(Trend old)=>true;}
 class ScanPage extends StatefulWidget{const ScanPage({super.key});@override State<ScanPage> createState()=>_ScanState();}class _ScanState extends State<ScanPage>{bool done=false;@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Scan food barcode')),body:MobileScanner(onDetect:(capture){final code=capture.barcodes.firstOrNull?.rawValue;if(!done&&code!=null){done=true;Navigator.pop(context,code);}}));}
