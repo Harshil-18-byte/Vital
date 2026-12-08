@@ -21,7 +21,13 @@ def control_center(xml, label):
     for node in ET.fromstring(xml).iter("node"):
         if node.get("package") != PACKAGE:
             continue
-        if label not in (node.get("content-desc"), node.get("text")):
+        resource_id = node.get("resource-id", "").rsplit("/", 1)[-1]
+        labels = {
+            entry.strip()
+            for key in ("content-desc", "text")
+            for entry in node.get(key, "").splitlines()
+        }
+        if label != resource_id and label not in labels:
             continue
         coordinates = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
         if coordinates:
@@ -31,18 +37,69 @@ def control_center(xml, label):
     return None
 
 
+def ui_snapshot(serial):
+    adb(serial, "shell", "rm", "-f", DUMP)
+    adb(serial, "shell", "uiautomator", "dump", DUMP, check=False)
+    return adb(serial, "exec-out", "cat", DUMP, check=False)
+
+
 def await_control(serial, label):
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
-        adb(serial, "shell", "rm", "-f", DUMP)
-        adb(serial, "shell", "uiautomator", "dump", DUMP, check=False)
-        xml = adb(serial, "exec-out", "cat", DUMP, check=False)
+        xml = ui_snapshot(serial)
         if xml:
             pos = control_center(xml, label)
             if pos:
                 return pos
         time.sleep(1)
-    raise RuntimeError(f"VITAL did not show {label!r} after launch.")
+    raise RuntimeError(f"VITAL did not show the expected control {label!r}.")
+
+
+def tap(serial, point):
+    adb(serial, "shell", "input", "tap", *(str(value) for value in point))
+
+
+def swipe_up(serial):
+    size = adb(serial, "shell", "wm", "size")
+    screens = re.findall(r"(\d+)x(\d+)", size)
+    if not screens:
+        raise RuntimeError("Could not determine emulator display bounds.")
+    width, height = map(int, screens[-1])
+    center = str(width // 2)
+    adb(serial, "shell", "input", "swipe", center, str(height * 68 // 100),
+        center, str(height * 38 // 100), "350")
+
+
+def fill_field(serial, identifier, value):
+    for _ in range(8):
+        xml = ui_snapshot(serial)
+        point = control_center(xml, identifier) if xml else None
+        if point:
+            tap(serial, point)
+            adb(serial, "shell", "input", "text", value)
+            ime = adb(serial, "shell", "dumpsys", "input_method")
+            if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+                adb(serial, "shell", "input", "keyevent", "KEYCODE_BACK")
+            return
+        swipe_up(serial)
+    raise RuntimeError(f"VITAL did not show test field {identifier!r}.")
+
+
+def enter_weight(serial):
+    # Synthetic values exist only in this disposable test emulator.
+    tap(serial, await_control(serial, "GET STARTED"))
+    for key, value in {
+        "name": "RuntimeTest", "age": "30", "metabolic": "1", "height": "175",
+        "start": "75", "goal": "75", "activity": "1.2",
+        "aim": "maintenance", "protein": "80",
+    }.items():
+        fill_field(serial, "vital-profile-" + key, value)
+    tap(serial, await_control(serial, "Save"))
+    tap(serial, await_control(serial, "Progress"))
+    tap(serial, await_control(serial, "LOG WEIGHT"))
+    fill_field(serial, "vital-weight-kg", "73.4")
+    tap(serial, await_control(serial, "Save"))
+    await_control(serial, "73.4 kg → 75 kg")
 
 
 def launch(serial):
@@ -93,6 +150,7 @@ def run(serial, apk, upgrade):
     await_control(serial, "Switch to light theme")
     print("The saved theme survived reinstalling the same signed APK in place.", flush=True)
 
+    enter_weight(serial)
     before = installed_version(serial)
     adb(serial, "shell", "am", "force-stop", PACKAGE)
     adb(serial, "install", "-r", upgrade)
@@ -102,6 +160,9 @@ def run(serial, apk, upgrade):
     launch(serial)
     await_control(serial, "Switch to light theme")
     print(f"The saved theme survived the offline APK upgrade {before} → {after}.", flush=True)
+    tap(serial, await_control(serial, "Progress"))
+    await_control(serial, "73.4 kg → 75 kg")
+    print("A weigh-in entered through VITAL survived the offline Android upgrade.", flush=True)
 
 
 if __name__ == "__main__":
