@@ -81,6 +81,41 @@ if(tab==='Progress'){heading('Every step counts.');main.append(tile('Current / g
 if(tab==='Wellness'){heading('Mind over noise.');for(const k of ['Sleep','Wellness','Journal','Meditation'])section(k)}
 if(tab==='Settings'){heading('Make it yours.');main.append(button('Edit profile',()=>form('Profile',p)),button('Export backup',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:rows})],{type:'application/json'}));a.download='vital-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}));const file=document.createElement('input');file.type='file';file.accept='.json';file.onchange=async()=>{try{const x=JSON.parse(await file.files[0].text());const records=validateBackup(x);if(confirm('Replace all local records?')){await tx('readwrite',async s=>{await req(s.clear());for(const r of records)await req(s.add(r))});await refresh()}}catch(e){alert(e.message)}};main.append(file,button('Delete all records',async()=>{if(confirm('Permanently delete all local records?')){await tx('readwrite',s=>req(s.clear()));await refresh()}}));}}
 $('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light')};document.body.classList.toggle('dark',localStorage.getItem('theme')==='dark');
+const installButton = $('install-app');
+const installStatus = $('install-status');
+let deferredInstall = null;
+let installed = matchMedia('(display-mode: standalone)').matches;
+
+window.addEventListener('beforeinstallprompt', event => {
+  if (installed || typeof event.prompt !== 'function') return;
+  event.preventDefault();
+  deferredInstall = event;
+  installStatus.hidden = true;
+  installButton.hidden = false;
+});
+
+window.addEventListener('appinstalled', () => {
+  installed = true;
+  deferredInstall = null;
+  installButton.hidden = true;
+  installStatus.hidden = true;
+});
+
+installButton.addEventListener('click', async () => {
+  if (!deferredInstall || installed) return;
+  const prompt = deferredInstall;
+  deferredInstall = null;
+  installButton.hidden = true;
+  try {
+    await prompt.prompt();
+  } catch (_) {
+    if (!installed) {
+      installStatus.textContent = 'Could not open the install prompt. Try installing VITAL from your browser menu.';
+      installStatus.hidden = false;
+    }
+  }
+});
+
 function showOfflineStatus(message) {
   const status = $('offline-status');
   status.textContent = message;
