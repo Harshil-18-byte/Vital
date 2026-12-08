@@ -128,6 +128,14 @@ def installed_version(serial):
     return read_version_code(adb(serial, "shell", "dumpsys", "package", PACKAGE))
 
 
+def observable_boot(serial):
+    boot_id = adb(serial, "shell", "cat", "/proc/sys/kernel/random/boot_id", check=False)
+    if re.fullmatch(r"[0-9a-fA-F-]{36}", boot_id):
+        return boot_id
+    init_time = adb(serial, "shell", "getprop", "ro.boottime.init", check=False)
+    return init_time if init_time.isdecimal() else ""
+
+
 def run(serial, apk, upgrade):
     if not re.fullmatch(r"emulator-\d+", serial) or adb(
         serial, "shell", "getprop", "ro.kernel.qemu"
@@ -176,6 +184,33 @@ def run(serial, apk, upgrade):
     tap(serial, await_control(serial, "vital-nav-progress"))
     await_control(serial, "73.4 kg → 75 kg")
     print("A weigh-in entered through VITAL survived the offline Android upgrade.", flush=True)
+
+    previous_boot = observable_boot(serial)
+    if not previous_boot:
+        raise RuntimeError("Could not read a boot marker on the test emulator.")
+    adb(serial, "reboot")
+    adb(serial, "wait-for-device")
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        boot = observable_boot(serial)
+        completed = adb(serial, "shell", "getprop", "sys.boot_completed", check=False)
+        if boot and boot != previous_boot and completed == "1":
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError("Could not verify a complete Android device reboot.")
+    adb(serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb(serial, "shell", "wm", "dismiss-keyguard")
+    if adb(serial, "shell", "settings", "get", "global", "airplane_mode_on") != "1":
+        raise RuntimeError("Airplane mode did not persist through the Android reboot.")
+    launch(serial)
+    await_control(serial, "Switch to light theme")
+    tap(serial, await_control(serial, "vital-nav-progress"))
+    await_control(serial, "73.4 kg → 75 kg")
+    print("The recorded weigh-in survived a full Android device reboot offline.", flush=True)
+    if adb(serial, "shell", "pm", "path", "com.android.chrome", check=False):
+        print("The emulator image includes Android Chrome for PWA verification.", flush=True)
+
 
 
 if __name__ == "__main__":
