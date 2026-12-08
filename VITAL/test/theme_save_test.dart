@@ -35,6 +35,7 @@ class _ThemeTransaction extends Fake implements Transaction {
 
 class _PendingDatabase extends Fake implements Database {
   final pending = Completer<void>();
+  Completer<List<Map<String, Object?>>>? themeRead;
   final writer = _ThemeTransaction();
   int writes = 0;
 
@@ -50,7 +51,9 @@ class _PendingDatabase extends Fake implements Database {
     String? orderBy,
     int? limit,
     int? offset,
-  }) async => [];
+  }) async => whereArgs?.singleOrNull == 'Theme' && themeRead != null
+      ? await themeRead!.future
+      : [];
 
   @override
   Future<T> transaction<T>(
@@ -65,6 +68,41 @@ class _PendingDatabase extends Fake implements Database {
 }
 
 void main() {
+  testWidgets('theme action is announced only when the saved theme is ready', (
+    tester,
+  ) async {
+    final db = _PendingDatabase()..themeRead = Completer();
+    await tester.pumpWidget(Vital(db));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Loading saved theme'), findsOneWidget);
+    expect(find.bySemanticsLabel('Switch to dark theme'), findsNothing);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.dark_mode),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    db.themeRead!.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Switch to dark theme'), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(
+              of: find.byIcon(Icons.dark_mode),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('theme announces the new state only after the database commits', (
     tester,
   ) async {
