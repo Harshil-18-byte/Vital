@@ -48,6 +48,9 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-35;google_apis;x86_64'
           "$sdk/sdkmanager" --install "emulator" "platform-tools" "$image"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          adb version
           export ANDROID_AVD_HOME="$RUNNER_TEMP/vital-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           "$sdk/avdmanager" create avd --name vital_verify --package "$image" <<< no
