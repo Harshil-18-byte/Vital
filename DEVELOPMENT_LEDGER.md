@@ -229,3 +229,7 @@ The public HTTPS `index.html`, `app.js` and `sw.js` byte-matched the staged buil
 - **Tests:** Real offline Chromium injected two failures after clearing the store: a callback exception and a duplicate-key request. In both cases every original record remained unchanged. The full PWA offline, update, and backup suite detected no page errors. The 800 calculation assertions, recovery boundaries, three Pages artifact tests, and JavaScript syntax checks also passed.
 - **Remote:** `381febabc0333dbfc30bf3a45aaff53da7ea79ee` changes `web/app.js` and `6ee8abbf298d2307af8d257109e95777586ebf04` changes `tests/pwa-offline.cjs`. Both one-file commits matched verified local blobs. Twenty distinct iterations have verified source and tests; 005, 021 and 022 are not counted separately at this point.
 - **Next:** Confirm the deployed PWA bytes match this release and verify native reboot and backup restoration on Android. Android Chrome installation and encrypted backups are still open.
+
+### Iteration 023: Verified on the live PWA
+
+[Web regression run 48018303442](https://github.com/Harshil-18-byte/Vital/actions/runs/48018303442) and [Pages run 48018303555](https://github.com/Harshil-18-byte/Vital/actions/runs/48018303555) succeeded. The public HTTPS `app.js`, `index.html`, and `sw.js` byte-matched the tested release, fingerprint `deb803202b98d37f6f0f71a2102e242778177cf4957d5f1483aff56b0855b6ca`.
