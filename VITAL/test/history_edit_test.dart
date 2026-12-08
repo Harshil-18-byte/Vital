@@ -76,6 +76,14 @@ void main() {
     await tester.tap(pastEntry);
     await tester.pumpAndSettle();
 
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            widget.properties.identifier == 'vital-weight-kg',
+      ),
+      findsOneWidget,
+    );
     await tester.enterText(find.byType(TextFormField), '72');
     await tester.tap(find.text('Save'));
     await tester.pump(const Duration(milliseconds: 400));
