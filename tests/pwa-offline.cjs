@@ -264,6 +264,34 @@ async function run() {
     const backup = JSON.parse(await readFile(await (await downloadEvent).path(), 'utf8'));
     const water = backup.records.find(record => record.kind === 'Water');
     assert.equal(water.data.ml, 350);
+    const rollback = await page.evaluate(async () => {
+      const initial = await tx('readonly', store => req(store.getAll()));
+      const first = initial[0];
+      const errors = [];
+      try {
+        await tx('readwrite', async store => {
+          await req(store.clear());
+          throw new Error('Interrupted after clearing records');
+        });
+      } catch (error) {
+        errors.push(error.message);
+      }
+      const afterException = await tx('readonly', store => req(store.getAll()));
+      try {
+        await tx('readwrite', async store => {
+          await req(store.clear());
+          await req(store.add(first));
+          await req(store.add(first));
+        });
+      } catch (error) {
+        errors.push(error.name);
+      }
+      const afterConstraint = await tx('readonly', store => req(store.getAll()));
+      return { errors, initial, afterException, afterConstraint };
+    });
+    assert.deepEqual(rollback.errors, ['Interrupted after clearing records', 'ConstraintError']);
+    assert.deepEqual(rollback.afterException, rollback.initial);
+    assert.deepEqual(rollback.afterConstraint, rollback.initial);
     const dialogs = [];
     page.on('dialog', async dialog => {
       dialogs.push([dialog.type(), dialog.message()]);
