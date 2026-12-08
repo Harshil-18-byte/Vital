@@ -86,6 +86,92 @@ class Field {final String key,label; final bool numeric; const Field(this.key,th
 const specs=<String,List<Field>>{
 'Food':[Field('name','Food / meal',false),Field('grams','Serving (g)'),Field('kcal','Calories per 100 g'),Field('protein','Protein per 100 g'),Field('carbs','Carbohydrate per 100 g'),Field('fat','Fat per 100 g'),Field('fiber','Fibre per 100 g'),Field('meal','Meal category',false),Field('barcode','Barcode (optional)',false)],
 'Weight':[Field('kg','Weight (kg)')], 'Water':[Field('ml','Water (ml)')], 'Activity':[Field('name','Activity',false),Field('minutes','Minutes'),Field('steps','Steps'),Field('distance','Distance (km)')], 'Strength':[Field('name','Exercise',false),Field('sets','Sets'),Field('reps','Repetitions per set'),Field('seconds','Duration (seconds)'),Field('effort','Effort (1–10)')], 'Sleep':[Field('hours','Hours'),Field('quality','Quality (1–10)')], 'Wellness':[Field('mood','Mood (1–10)'),Field('stress','Stress (1–10)'),Field('energy','Energy (1–10)'),Field('meditation','Meditation minutes'),Field('soreness','Soreness (1–10)')], 'Journal':[Field('note','Journal entry',false)], 'Measurements':[Field('waist','Waist (cm)'),Field('chest','Chest (cm)'),Field('hips','Hips (cm)'),Field('arm','Arm (cm)'),Field('thigh','Thigh (cm)')], 'Habit':[Field('name','Completed habit',false)], 'Profile':[Field('name','Name',false),Field('diet','Dietary preferences',false),Field('age','Age'),Field('metabolic','BMR equation: 1 male / 0 female'),Field('height','Height (cm)'),Field('start','Starting weight (kg)'),Field('goal','Goal weight (kg)'),Field('activity','Activity multiplier (1.2–1.9)'),Field('aim','Goal: gain/loss/fat/muscle/maintenance/recomposition/strength/endurance',false),Field('equipment','Equipment: home/bands/dumbbells/gym/outdoor',false),Field('mode','Mode: normal/vacation/busy/illness/injury/recovery',false),Field('until','Pause until YYYY-MM-DD (blank = indefinite)',false),Field('review','Professional review needed: yes/no',false),Field('protein','Daily protein target (g)')], 'Recipe':[Field('name','Recipe name',false),Field('grams','Total cooked weight (g)'),Field('kcal','Total recipe calories'),Field('protein','Total protein (g)'),Field('carbs','Total carbs (g)'),Field('fat','Total fat (g)'),Field('fiber','Total fibre (g)')], 'Catalog':[Field('name','Food name',false),Field('kcal','Calories per 100 g'),Field('protein','Protein per 100 g'),Field('carbs','Carbs per 100 g'),Field('fat','Fat per 100 g'),Field('fiber','Fibre per 100 g'),Field('barcode','Barcode',false)]};
+typedef BackupEntry = ({String kind, String date, Map<String, dynamic> data});
+
+class BackupFormatError implements Exception {
+  const BackupFormatError(this.message);
+  final String message;
+}
+
+/// Validate an entire native backup before asking to replace local records.
+List<BackupEntry> validateBackup(String contents) {
+  final Object? root;
+  try {
+    root = jsonDecode(contents);
+  } on FormatException {
+    throw const BackupFormatError('The file is not valid JSON.');
+  }
+  if (root is! Map || root['version'] != 1 || root['records'] is! List) {
+    throw const BackupFormatError('This is not a supported VITAL backup.');
+  }
+  final singletons = <String>{};
+  final entries = <BackupEntry>[];
+  for (final row in root['records'] as List) {
+    if (row is! Map) throw const BackupFormatError('Invalid record.');
+    final kind = row['kind'];
+    final date = row['day'];
+    final payload = row['data'];
+    if (kind is! String || date is! String || payload is! Map) {
+      throw const BackupFormatError('Invalid record.');
+    }
+    final parsed = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)
+        ? DateTime.tryParse(date) : null;
+    if (parsed == null || parsed.toIso8601String().substring(0, 10) != date) {
+      throw const BackupFormatError('A record contains an invalid date.');
+    }
+    if (['Profile', 'Theme'].contains(kind) && !singletons.add(kind)) {
+      throw const BackupFormatError('The backup contains a duplicate profile or theme.');
+    }
+    final data = Map<String, dynamic>.from(payload);
+    if (specs.containsKey(kind)) {
+      for (final field in specs[kind]!) {
+        final value = data[field.key];
+        if (field.numeric) {
+          if (value == null && isOptionalNutrient(kind, field.key)) continue;
+          if (value is! num || !value.isFinite || value < 0) {
+            throw const BackupFormatError('A record contains an invalid number.');
+          }
+        } else if (['name', 'note'].contains(field.key)
+            ? value is! String || value.trim().isEmpty
+            : value != null && value is! String) {
+          throw const BackupFormatError('A record contains invalid text.');
+        }
+      }
+    } else {
+      switch (kind) {
+        case 'Theme':
+          if (data['dark'] is! bool) {
+            throw const BackupFormatError('Invalid theme.');
+          }
+        case 'SavedExercise':
+          final name = data['name'];
+          if (name is! String || name.trim().isEmpty) {
+            throw const BackupFormatError('Invalid saved exercise.');
+          }
+        case 'Meditation':
+          final minutes = data['minutes'];
+          if (minutes is! num || !minutes.isFinite || minutes < 0) {
+            throw const BackupFormatError('Invalid meditation duration.');
+          }
+        case 'Photo':
+          final bytes = data['bytes'];
+          if (bytes is! String || bytes.isEmpty) {
+            throw const BackupFormatError('Invalid progress photo.');
+          }
+          try {
+            base64Decode(bytes);
+          } on FormatException {
+            throw const BackupFormatError('Invalid progress photo.');
+          }
+        default:
+          throw const BackupFormatError('Unrecognized record type.');
+      }
+    }
+    entries.add((kind: kind, date: date, data: data));
+  }
+  return entries;
+}
+
 class VitalWelcome extends StatelessWidget {
   const VitalWelcome({required this.onStart, super.key});
 
@@ -148,7 +234,72 @@ Future<void> photo() async {final x=await ImagePicker().pickImage(source:ImageSo
 Future<void> export() async {final dir=await getTemporaryDirectory();final file=File(p.join(dir.path,'vital_export.json'));await file.writeAsString(jsonEncode(rows));await Share.shareXFiles([XFile(file.path)],text:'VITAL private health export (photo paths only)');}
 Future<void> backup() async {try {final records=await widget.db.query('entries');final out=<Map<String,dynamic>>[];for(final r in records){final data=jsonDecode(r['payload'] as String) as Map<String,dynamic>;if(r['kind']=='Photo'){final f=File(data['path'] as String);if(!await f.exists())throw StateError('A progress photo is missing');data['bytes']=base64Encode(await f.readAsBytes());data.remove('path');}out.add({'kind':r['kind'],'day':r['day'],'data':data});}final dir=await getTemporaryDirectory();final f=File(p.join(dir.path,'vital_backup.json'));await f.writeAsString(jsonEncode({'version':1,'records':out}));await Share.shareXFiles([XFile(f.path)],text:'Private unencrypted VITAL backup');}catch(e){notice('Backup failed: $e');}}
 void notice(String text){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));}
-Future<void> restore() async {final created=<File>[];try{final pick=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json']);if(pick==null)return;final path=pick.files.single.path;if(path==null)throw StateError('File unavailable');final f=File(path);if(await f.length()>100*1024*1024)throw StateError('Backup exceeds 100 MB');final root=jsonDecode(await f.readAsString());if(root is! Map||root['version']!=1||root['records'] is! List)throw FormatException('Invalid backup');if(!mounted)return;final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Replace all records?'),content:const Text('Restoring replaces your current records. Export a backup first.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Restore'))]));if(yes!=true)return;final records=<Map<String,Object?>>[];final dir=await getApplicationDocumentsDirectory();for(final r in root['records']){final k=r['kind'];final d=r['day'];if(k is! String||(!specs.containsKey(k)&&!['Photo','Theme','SavedExercise','Meditation'].contains(k))||d is! String||DateTime.tryParse(d)==null||r['data'] is! Map)throw FormatException('Invalid record');final data=Map<String,dynamic>.from(r['data']);if(specs.containsKey(k)){for(final field in specs[k]!){final value=data[field.key];if(field.numeric&&!(value==null&&isOptionalNutrient(k,field.key))&&(value is! num||!value.isFinite||value<0))throw FormatException('Invalid numeric field');}}if(k=='Photo'){final bytes=base64Decode(data.remove('bytes') as String);final photo=File(p.join(dir.path,'restore_${DateTime.now().microsecondsSinceEpoch}_${created.length}.jpg'));created.add(photo);await photo.writeAsBytes(bytes);data['path']=photo.path;}records.add({'kind':k,'day':d,'payload':jsonEncode(data)});}await widget.db.transaction((t) async {await t.delete('entries');for(final r in records){await t.insert('entries',r);}});created.clear();await load();notice('Backup restored. Restart to apply saved theme.');}catch(e){for(final f in created){if(await f.exists())await f.delete();}notice('Restore failed: $e');}}
+Future<void> restore() async {
+  final created = <File>[];
+  try {
+    final pick = await FilePicker.platform.pickFiles(
+      type: FileType.custom, allowedExtensions: ['json'],
+    );
+    if (pick == null) return;
+    final path = pick.files.single.path;
+    if (path == null) throw const BackupFormatError('File unavailable.');
+    final file = File(path);
+    if (await file.length() > 100 * 1024 * 1024) {
+      throw const BackupFormatError('Backup exceeds 100 MB.');
+    }
+    final backup = validateBackup(await file.readAsString());
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Replace all records?'),
+        content: Text('This backup contains ${backup.length} records. '
+            'Restoring replaces your current records. Export a backup first.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Restore')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final records = <Map<String, Object?>>[];
+    final directory = await getApplicationDocumentsDirectory();
+    for (final entry in backup) {
+      final data = Map<String, dynamic>.of(entry.data);
+      if (entry.kind == 'Photo') {
+        final bytes = base64Decode(data.remove('bytes') as String);
+        final photo = File(p.join(directory.path,
+            'restore_${DateTime.now().microsecondsSinceEpoch}_${created.length}.jpg'));
+        created.add(photo);
+        await photo.writeAsBytes(bytes, flush: true);
+        data['path'] = photo.path;
+      }
+      records.add({'kind': entry.kind, 'day': entry.date, 'payload': jsonEncode(data)});
+    }
+    await widget.db.transaction((transaction) async {
+      await transaction.delete('entries');
+      for (final record in records) {
+        await transaction.insert('entries', record);
+      }
+    });
+    created.clear();
+    await load();
+    notice('Backup restored. Restart to apply saved theme.');
+  } catch (error) {
+    var cleanupFailed = false;
+    for (final file in created) {
+      try {
+        if (await file.exists()) await file.delete();
+      } on FileSystemException {
+        cleanupFailed = true;
+      }
+    }
+    notice(cleanupFailed
+        ? 'Restore failed and a temporary photo could not be removed.'
+        : error is BackupFormatError ? 'Restore failed: ${error.message}'
+        : 'Restore failed. Your existing records were not replaced.');
+  }
+}
 Widget pill(String label,Color color,{VoidCallback? action})=>ActionChip(backgroundColor:color,side:BorderSide.none,label:Text(label,style:const TextStyle(color:burgundy,fontWeight:FontWeight.w800)),onPressed:action);
 Widget metric(String label,String value,{Color color=lime,VoidCallback? action})=>Material(color:color,borderRadius:BorderRadius.circular(24),child:InkWell(borderRadius:BorderRadius.circular(24),onTap:action,child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[Text(label,style:const TextStyle(color:burgundy,fontWeight:FontWeight.w700)),const SizedBox(height:6),FittedBox(fit:BoxFit.scaleDown,child:Text(value,style:const TextStyle(color:burgundy,fontSize:29,fontWeight:FontWeight.w900,letterSpacing:-1)))]))));
 Widget banner(String title,String subtitle,Color color,VoidCallback action,String button)=>Container(margin:const EdgeInsets.symmetric(vertical:12),padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(28)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:burgundy,fontSize:34,fontWeight:FontWeight.w900,height:1,letterSpacing:-1.5)),const SizedBox(height:10),Text(subtitle,style:const TextStyle(color:burgundy,fontWeight:FontWeight.w600)),const SizedBox(height:16),SizedBox(width:double.infinity,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:burgundy,foregroundColor:cream),onPressed:action,child:Text(button)))]));
