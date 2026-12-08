@@ -233,3 +233,15 @@ The public HTTPS `index.html`, `app.js` and `sw.js` byte-matched the staged buil
 ### Iteration 023: Verified on the live PWA
 
 [Web regression run 48018303442](https://github.com/Harshil-18-byte/Vital/actions/runs/48018303442) and [Pages run 48018303555](https://github.com/Harshil-18-byte/Vital/actions/runs/48018303555) succeeded. The public HTTPS `app.js`, `index.html`, and `sw.js` byte-matched the tested release, fingerprint `deb803202b98d37f6f0f71a2102e242778177cf4957d5f1483aff56b0855b6ca`.
+
+### Iterations 021 and 022: Android theme-control readiness
+
+[Android run 48018166775](https://github.com/Harshil-18-byte/Vital/actions/runs/48018166775) built both APKs. The runtime reached VITAL onboarding but the first theme action did not take effect, so it did not reach the reboot or restore steps. The native UI was announcing the theme action while the saved theme read could still be pending and the button was disabled. It now announces a loading state until the control is actionable. Flutter analysis and all 14 tests passed, including a delayed local-storage read. Remote single-file commits `86d635d3e50a40010afd2f686b78b76657fc38f8` and `b9454b5e94cab556a0c068232d31d74b03b0a5fd` matched the tested blobs. [Android run 48027127800](https://github.com/Harshil-18-byte/Vital/actions/runs/48027127800) is rechecking the full flow. Neither iteration is counted yet.
+
+## Iteration 024: Passphrase-protect PWA backups offline
+
+- **Requirement and gap:** PWA exports contained readable personal records and VITAL did not support an encrypted backup.
+- **Changes:** Add masked passphrase creation and confirmation, local AES-256-GCM encryption with per-export random salt and IV, and passphrase-based restore. Validate the decrypted backup before any destructive confirmation. Plaintext imports remain supported and the UI warns that plaintext exports contain readable records. New `SECURITY.md` documents the envelope, security boundaries, and limitations.
+- **Tests:** Real offline Chromium exported and restored a passphrase-protected backup after editing a record. It refused mismatched confirmation, an incorrect passphrase, and modified ciphertext. The original records remained after rejection; the successful restore survived a reload. Existing offline, update and plaintext backup regressions passed, along with calculation, Pages artifact, syntax checks, and [web CI 48027127530](https://github.com/Harshil-18-byte/Vital/actions/runs/48027127530).
+- **Remote:** `f981e2e305f4313c007253e0d113d9e82d89e780` changes `web/app.js`, `22df29fffa8bd57124d1f6d1d3bb5b7673e95706` changes the offline browser tests, and `de19353b53422191f8692fe203d4cf956ece903f` adds `SECURITY.md`. Each single-file commit matched the tested blob. Twenty-one distinct iterations are verified; 005, 021 and 022 are not counted separately.
+- **Next:** Match the [Pages release 48027127654](https://github.com/Harshil-18-byte/Vital/actions/runs/48027127654) to the tested assets. Native encrypted backups, on-device installation in Android Chrome, and real Android reboot and restore verification are open.
