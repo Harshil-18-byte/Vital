@@ -290,6 +290,29 @@ async function run() {
     await page.getByRole('button', { name: 'Progress', exact: true }).click();
     await page.getByText('2024-05-10 · kg: 72', { exact: true }).waitFor();
     console.log('Historical edit smoke passed: a weight entry kept its original date during an offline edit and after reload.');
+    await page.getByRole('button', { name: 'Food', exact: true }).click();
+    const energyTile = page.locator('.tile').filter({ hasText: 'Logged energy' });
+    await energyTile.getByText('No food logged', { exact: true }).waitFor();
+    async function addFood(name, kcal) {
+      await page.getByRole('button', { name: 'Add Food', exact: true }).click();
+      await page.locator('[name=name]').fill(name);
+      await page.locator('[name=grams]').fill('50');
+      if (kcal !== null) await page.locator('[name=kcal]').fill(String(kcal));
+      await page.getByRole('button', { name: 'SAVE', exact: true }).click();
+      await page.getByText('name: ' + name, { exact: false }).waitFor();
+    }
+    await addFood('Food without recorded nutrients', null);
+    await energyTile.getByText('Unknown', { exact: true }).waitFor();
+    await addFood('Food with explicitly zero energy', 0);
+    await energyTile.getByText('0 kcal (partial)', { exact: true }).waitFor();
+    await addFood('Food with measured energy', 80);
+    await energyTile.getByText('40 kcal (partial)', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await page.getByText('Incomplete food energy data', { exact: true }).waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'Food', exact: true }).click();
+    await energyTile.getByText('40 kcal (partial)', { exact: true }).waitFor();
+    console.log('Nutrition smoke passed: missing energy remained unknown; measured zero and serving totals stayed distinct offline and after reload.');
     assert.deepEqual(errors, []);
     console.log('Backup smoke passed: duplicate and malformed imports rejected without replacement; exported records restored offline and survived reload.');
     console.log('PWA browser smoke passed: first visit, worker activation, offline query navigation, IndexedDB read and edit after reload, and unknown path 404.');
