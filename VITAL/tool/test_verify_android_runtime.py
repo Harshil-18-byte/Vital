@@ -1,6 +1,6 @@
 import unittest
 
-from verify_android_runtime import control_center, PACKAGE
+from verify_android_runtime import control_center, PACKAGE, read_version_code
 
 
 class UiHierarchyTest(unittest.TestCase):
@@ -13,3 +13,9 @@ class UiHierarchyTest(unittest.TestCase):
         </hierarchy>"""
         self.assertEqual(control_center(xml, label), (20, 40))
         self.assertIsNone(control_center(xml, "Switch to light theme"))
+
+
+    def test_version_is_read_from_android_package_metadata(self):
+        self.assertEqual(read_version_code("  versionCode=12 minSdk=24 targetSdk=36"), 12)
+        with self.assertRaisesRegex(RuntimeError, "verify the installed"):
+            read_version_code("  versionName=1.2.3")
