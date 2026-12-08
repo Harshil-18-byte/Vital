@@ -51,7 +51,18 @@ def launch(serial):
         raise RuntimeError(f"VITAL failed to launch: {output}")
 
 
-def run(serial, apk):
+def read_version_code(package_dump):
+    match = re.search(r"(?m)^\s*versionCode=(\d+)\b", package_dump)
+    if not match:
+        raise RuntimeError("Could not verify the installed VITAL version code.")
+    return int(match[1])
+
+
+def installed_version(serial):
+    return read_version_code(adb(serial, "shell", "dumpsys", "package", PACKAGE))
+
+
+def run(serial, apk, upgrade):
     if not re.fullmatch(r"emulator-\d+", serial) or adb(
         serial, "shell", "getprop", "ro.kernel.qemu"
     ) != "1":
@@ -82,10 +93,21 @@ def run(serial, apk):
     await_control(serial, "Switch to light theme")
     print("The saved theme survived reinstalling the same signed APK in place.", flush=True)
 
+    before = installed_version(serial)
+    adb(serial, "shell", "am", "force-stop", PACKAGE)
+    adb(serial, "install", "-r", upgrade)
+    after = installed_version(serial)
+    if after != before + 1:
+        raise RuntimeError(f"Expected a version upgrade, but observed {before} → {after}.")
+    launch(serial)
+    await_control(serial, "Switch to light theme")
+    print(f"The saved theme survived the offline APK upgrade {before} → {after}.", flush=True)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("serial")
     parser.add_argument("apk")
+    parser.add_argument("upgrade")
     options = parser.parse_args()
-    run(options.serial, options.apk)
+    run(options.serial, options.apk, options.upgrade)
