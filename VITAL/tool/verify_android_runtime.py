@@ -59,6 +59,10 @@ def await_control(serial, label):
             if node.get("package") == PACKAGE:
                 print({key: node.get(key) for key in
                        ("resource-id", "text", "content-desc", "focused")}, flush=True)
+    # On the disposable emulator, include crash diagnostics before failing the UI assertion.
+    crash_log = adb(serial, "shell", "logcat", "-b", "crash", "-d", "-t", "80", check=False)
+    if crash_log:
+        print(crash_log, flush=True)
     raise RuntimeError(f"VITAL did not show the expected control {label!r}.")
 
 
@@ -112,9 +116,11 @@ def enter_weight(serial):
 
 
 def launch(serial):
-    output = adb(serial, "shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-    if "Status: ok" not in output:
-        raise RuntimeError(f"VITAL failed to launch: {output}")
+    # am start -W can time out before Flutter draws on a cold CI emulator.
+    # The caller must still prove launch by waiting for a visible VITAL control.
+    output = adb(serial, "shell", "am", "start", "-n", f"{PACKAGE}/.MainActivity")
+    if "Starting: Intent" not in output or re.search(r"(?im)^error\b", output):
+        raise RuntimeError(f"Android declined to start VITAL: {output}")
 
 
 def read_version_code(package_dump):
@@ -210,7 +216,6 @@ def run(serial, apk, upgrade):
     print("The recorded weigh-in survived a full Android device reboot offline.", flush=True)
     if adb(serial, "shell", "pm", "path", "com.android.chrome", check=False):
         print("The emulator image includes Android Chrome for PWA verification.", flush=True)
-
 
 
 if __name__ == "__main__":
