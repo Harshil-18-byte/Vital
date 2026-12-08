@@ -1,9 +1,12 @@
 """Install and verify VITAL on a fresh, dedicated Android emulator only."""
 import argparse
+import json
 import re
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 PACKAGE = "dev.vitalapp.vital"
 DUMP = "/data/local/tmp/vital-ui.xml"
@@ -17,9 +20,9 @@ def adb(serial, *args, check=True):
     return result.stdout.strip()
 
 
-def control_center(xml, label):
+def control_center(xml, label, packages=(PACKAGE,)):
     for node in ET.fromstring(xml).iter("node"):
-        if node.get("package") != PACKAGE:
+        if node.get("package") not in packages:
             continue
         resource_id = node.get("resource-id", "").rsplit("/", 1)[-1]
         labels = {
@@ -37,29 +40,38 @@ def control_center(xml, label):
     return None
 
 
+def hierarchy_xml(output):
+    try:
+        return output if ET.fromstring(output).tag == "hierarchy" else ""
+    except ET.ParseError:
+        # uiautomator can miss an idle window while Android is still drawing.
+        return ""
+
+
 def ui_snapshot(serial):
     adb(serial, "shell", "rm", "-f", DUMP)
     adb(serial, "shell", "uiautomator", "dump", DUMP, check=False)
-    return adb(serial, "exec-out", "cat", DUMP, check=False)
+    return hierarchy_xml(adb(serial, "exec-out", "cat", DUMP, check=False))
 
 
-def await_control(serial, label):
-    deadline = time.monotonic() + 40
-    xml = ""
+def await_control(serial, label, *, packages=(PACKAGE,), seconds=75):
+    deadline = time.monotonic() + seconds
+    last_xml = ""
     while time.monotonic() < deadline:
         xml = ui_snapshot(serial)
         if xml:
-            pos = control_center(xml, label)
+            last_xml = xml
+            pos = control_center(xml, label, packages)
             if pos:
                 return pos
         time.sleep(1)
-    if xml:
+    if last_xml:
         # The runner accepts only a fresh, isolated emulator with synthetic test data.
-        for node in list(ET.fromstring(xml).iter("node"))[:50]:
-            if node.get("package") == PACKAGE:
-                print({key: node.get(key) for key in
-                       ("resource-id", "text", "content-desc", "focused")}, flush=True)
-    # On the disposable emulator, include crash diagnostics before failing the UI assertion.
+        for node in list(ET.fromstring(last_xml).iter("node"))[:50]:
+            print({key: node.get(key) for key in
+                   ("package", "resource-id", "text", "content-desc", "focused")}, flush=True)
+    activity = adb(serial, "shell", "dumpsys", "activity", "activities", check=False)
+    print("\n".join(line for line in activity.splitlines() if "ResumedActivity" in line), flush=True)
     crash_log = adb(serial, "shell", "logcat", "-b", "crash", "-d", "-t", "80", check=False)
     if crash_log:
         print(crash_log, flush=True)
@@ -109,10 +121,14 @@ def enter_weight(serial):
         fill_field(serial, "vital-profile-" + key, value)
     tap(serial, await_control(serial, "Save"))
     tap(serial, await_control(serial, "vital-nav-progress"))
+    log_weight(serial, "73.4")
+
+
+def log_weight(serial, value):
     tap(serial, await_control(serial, "LOG WEIGHT"))
-    fill_field(serial, "vital-weight-kg", "73.4")
+    fill_field(serial, "vital-weight-kg", value)
     tap(serial, await_control(serial, "Save"))
-    await_control(serial, "73.4 kg → 75 kg")
+    await_control(serial, f"{value} kg → 75 kg")
 
 
 def launch(serial):
@@ -140,6 +156,77 @@ def observable_boot(serial):
         return boot_id
     init_time = adb(serial, "shell", "getprop", "ro.boottime.init", check=False)
     return init_time if init_time.isdecimal() else ""
+
+
+DOCUMENTS_UI = ("com.android.documentsui", "com.google.android.documentsui")
+
+
+def open_menu(serial, entry):
+    tap(serial, await_control(serial, "Show menu"))
+    tap(serial, await_control(serial, entry))
+
+
+def choose_download(serial, name):
+    open_menu(serial, "Restore backup")
+    navigation = await_control(serial, "Show roots", packages=DOCUMENTS_UI)
+    tap(serial, navigation)
+    tap(serial, await_control(serial, "Downloads", packages=DOCUMENTS_UI))
+    tap(serial, await_control(serial, name, packages=DOCUMENTS_UI))
+
+
+def assert_backup_weight(contents):
+    records = json.loads(contents)["records"]
+    weights = [row["data"]["kg"] for row in records if row["kind"] == "Weight"]
+    if weights != [73.4]:
+        raise RuntimeError("The VITAL export did not contain the recorded weigh-in.")
+
+
+def assert_backup_round_trip(serial):
+    # Export through VITAL. Read the resulting private cache only via the debug
+    # package sandbox on this disposable emulator; no external share target.
+    open_menu(serial, "Full backup")
+    deadline = time.monotonic() + 30
+    contents = ""
+    while time.monotonic() < deadline:
+        contents = adb(serial, "shell", "run-as", PACKAGE, "cat",
+                       "cache/vital_backup.json", check=False)
+        if contents.startswith("{"):
+            break
+        time.sleep(1)
+    assert_backup_weight(contents)
+    print("Android created a VITAL backup containing the real test weigh-in.", flush=True)
+
+    adb(serial, "shell", "input", "keyevent", "KEYCODE_BACK")
+    adb(serial, "shell", "am", "force-stop", PACKAGE)
+    launch(serial)
+    tap(serial, await_control(serial, "vital-nav-progress"))
+    log_weight(serial, "76.2")
+    valid_name = "vital_round_trip.json"
+    invalid_name = "vital_invalid_round_trip.json"
+    with tempfile.TemporaryDirectory() as directory:
+        valid = Path(directory, valid_name)
+        invalid = Path(directory, invalid_name)
+        valid.write_text(contents, encoding="utf-8")
+        malformed = json.loads(contents)
+        malformed["records"].append({"kind": "Weight", "day": "2025-02-29", "data": {"kg": 85}})
+        invalid.write_text(json.dumps(malformed), encoding="utf-8")
+        adb(serial, "push", str(valid), f"/sdcard/Download/{valid_name}")
+        adb(serial, "push", str(invalid), f"/sdcard/Download/{invalid_name}")
+
+    choose_download(serial, invalid_name)
+    await_control(serial, "Restore failed: A record contains an invalid date.")
+    await_control(serial, "76.2 kg → 75 kg")
+    print("Android rejected an invalid backup without replacing existing records.", flush=True)
+
+    choose_download(serial, valid_name)
+    await_control(serial, "Replace all records?")
+    tap(serial, await_control(serial, "Restore"))
+    await_control(serial, "73.4 kg → 75 kg")
+    adb(serial, "shell", "am", "force-stop", PACKAGE)
+    launch(serial)
+    tap(serial, await_control(serial, "vital-nav-progress"))
+    await_control(serial, "73.4 kg → 75 kg")
+    print("An exported weigh-in was restored offline and survived a VITAL restart.", flush=True)
 
 
 def run(serial, apk, upgrade):
@@ -216,6 +303,8 @@ def run(serial, apk, upgrade):
     print("The recorded weigh-in survived a full Android device reboot offline.", flush=True)
     if adb(serial, "shell", "pm", "path", "com.android.chrome", check=False):
         print("The emulator image includes Android Chrome for PWA verification.", flush=True)
+
+    assert_backup_round_trip(serial)
 
 
 if __name__ == "__main__":
