@@ -43,7 +43,33 @@ function validateBackup(backup) {
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=x=>Number(x)||0;
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-async function tx(mode,fn){const t=db.transaction('records',mode);const done=new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});const result=await fn(t.objectStore('records'));await done;return result;}
+async function tx(mode, fn) {
+  const transaction = db.transaction('records', mode);
+  // Wait for the transaction itself, not just its requests. Resolve with an
+  // error on abort so an early failure cannot create an unhandled rejection.
+  const completion = new Promise(resolve => {
+    transaction.oncomplete = () => resolve(null);
+    transaction.onabort = () => resolve(transaction.error ??
+      new DOMException('The record transaction was aborted.', 'AbortError'));
+  });
+  let result;
+  try {
+    // Callbacks must await only requests on this transaction; unrelated awaits
+    // can let IndexedDB commit automatically before the callback completes.
+    result = await fn(transaction.objectStore('records'));
+  } catch (error) {
+    try {
+      transaction.abort();
+    } catch (abortError) {
+      if (abortError.name !== 'InvalidStateError') throw abortError;
+    }
+    await completion;
+    throw error;
+  }
+  const error = await completion;
+  if (error) throw error;
+  return result;
+}
 async function refresh(){rows=await tx('readonly',s=>req(s.getAll()));render()}
 const kind=k=>rows.filter(r=>r.kind===k), today=k=>kind(k).filter(r=>r.day===date), profile=()=>kind('Profile')[0]?.data;
 const sum=(k,f)=>today(k).reduce((a,r)=>a+num(r.data[f]),0);
